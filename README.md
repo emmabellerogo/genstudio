@@ -118,6 +118,30 @@ To deploy to the three clouds, follow **Part E** of the main
 `db/migrations/001_init.sql` in the Supabase SQL Editor → deploy the API from
 `render.yaml` on Render → deploy the UI on Streamlit Community Cloud.
 
+## MNIST data (GenStudio)
+
+Code: [api/mnist_data.py](api/mnist_data.py). The synthetic-shape generator in
+`shared/data.py` is unchanged. MNIST is never downloaded on import, API start-up
+or in `pytest`; only an explicit `download=True` call (the command below) fetches it.
+
+- **Splits:** official training set (60,000) → **55,000 train / 5,000 validation**,
+  split deterministically with seed **42** (`split_train_val(..., seed=...)`,
+  independent of global RNG state). The official **10,000-image test set** is kept
+  separate for final evaluation only.
+- **Tensors:** grayscale `float32`, shape `[batch, 1, 28, 28]`, values in `[0, 1]`.
+  Any DDPM-specific scaling (e.g. to `[-1, 1]`) is left to the model code.
+- **Loaders:** `make_loaders()` returns `train` (shuffled), `val`, `test`; batch
+  size 128, `num_workers=0`, seeded shuffling.
+- **Cache:** `data/` at the repo root (git-ignored, as are `artifacts/`,
+  `checkpoints/` and `*.pt`/`*.pth`/`*.ckpt`/`*.safetensors`).
+- Needs `torchvision==0.19.1` (in `api/requirements.txt`, not the UI's).
+
+Download and inspect (about 11 MB, run from the repo root):
+
+```bash
+.venv/bin/python -m api.mnist_data
+```
+
 ## API endpoints
 
 | Method | Path | Purpose |
