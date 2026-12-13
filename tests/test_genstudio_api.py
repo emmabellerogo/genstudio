@@ -447,7 +447,7 @@ def test_metrics_never_invent_values(env):
     runs = _ok(env.client.get("/metrics"))["runs"]
     assert {r["model_family"] for r in runs} == {"vae", "ddpm"}
     for run in runs:
-        assert run["fid"] == {"status": "not evaluated", "value": None, "ci_low": None, "ci_high": None}
+        assert {k: v for k, v in run["fid"].items() if v is not None} == {"status": "not evaluated"}
         assert run["inception_score"]["status"] == "not evaluated"
         assert run["dataset"]["name"] == "mnist" and run["configured_for_serving"] is True
     env.fake.tables["runs"][0].update(fid=12.5)
@@ -471,6 +471,7 @@ def test_no_http_route_registers_or_trains_mnist_models(env):
     assert writes == {
         "/datasets", "/train", "/generate", "/reconstruct", "/interpolate", "/latent_scatter",  # legacy
         "/sample_vae", "/sample_ddpm", "/reconstruct_vae",
+        "/evaluations", "/evaluations/{job_id}/persist",  # operator token; disabled by default
     }
 
 

@@ -1,7 +1,10 @@
 # UI tier (deployed on Streamlit Community Cloud)
-# No torch, no pillow, no model code here -- a thin client on purpose.
+# No torch and no model code here -- a thin client on purpose.
 # Decoded images arrive already rendered from the API; the UI just base64-decodes.
 streamlit==1.38.0
 requests==2.32.3
-pandas==2.2.2
+pandas==2.2.2  # used by streamlit; pinned to work with numpy 1.26
 supabase==2.7.4
+# Only to check manifest signatures with a trusted public key (api/provenance.py).
+cryptography==51.0.1
+pydantic==2.9.2

@@ -1,15 +1,20 @@
-# Render.com blueprint for the FastAPI model service (Cloud #2).
-# In the Render dashboard: New -> Blueprint -> point at this repo.
-# Set SUPABASE_URL and SUPABASE_SERVICE_KEY as environment variables (secrets)
-# in the service settings after the first deploy.
+# Render blueprint for the FastAPI model service.
+# Dashboard: New -> Blueprint -> this repository. Render asks for the three
+# "sync: false" secrets; everything else is set here. No secret belongs in Git.
 services:
   - type: web
-    name: gen-it-api
+    name: genstudio-api
     runtime: python
     plan: free
-    buildCommand: "pip install -r api/requirements.txt"
-    startCommand: "uvicorn api.main:app --host 0.0.0.0 --port $PORT"
-    healthCheckPath: /healthz
+    # CPU-only torch (the default Linux wheel pulls CUDA), then fail the build if
+    # a checkpoint is not byte-for-byte the registered one. The API checks the
+    # hash against the `runs` row again before loading.
+    buildCommand: >-
+      pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu &&
+      pip install -r api/requirements.txt &&
+      sha256sum -c models/SHA256SUMS
+    startCommand: "uvicorn api.main:app --host 0.0.0.0 --port $PORT --workers 1"
+    healthCheckPath: /livez
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9"
@@ -17,5 +22,29 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_KEY
         sync: false
+      # Full PEM text of the Ed25519 private key, including the BEGIN/END lines.
+      - key: PROVENANCE_PRIVATE_KEY
+        sync: false
+      - key: GENSTUDIO_VAE_CHECKPOINT
+        value: models/vae/best.pt
+      - key: GENSTUDIO_VAE_RUN_ID
+        value: "2"
+      - key: GENSTUDIO_DDPM_CHECKPOINT
+        value: models/ddpm/best.pt
+      - key: GENSTUDIO_DDPM_RUN_ID
+        value: "3"
+      # One small instance: one compute job at a time, one thread.
+      - key: GENSTUDIO_MAX_CONCURRENT
+        value: "1"
+      - key: GENSTUDIO_MAX_BATCH
+        value: "32"
+      - key: GENSTUDIO_MAX_DDPM_STEPS # 32 images x 50 DDIM steps, the UI gallery
+        value: "1600"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: ALLOWED_ORIGINS
         value: "*"
+      # Evaluation endpoints and legacy write routes stay disabled: their flags
+      # are deliberately not set.

@@ -15,6 +15,7 @@ import pytest
 LIVE_FLAGS = {
     "test_live_audit": "GENSTUDIO_LIVE_AUDIT_CHECK",
     "test_live_e2e": "GENSTUDIO_LIVE_E2E",
+    "test_live_fidelity": "GENSTUDIO_LIVE_FIDELITY",
     "test_supabase_roundtrip": "GENSTUDIO_LIVE_ROUNDTRIP",
 }
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}

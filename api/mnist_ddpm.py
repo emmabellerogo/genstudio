@@ -326,12 +326,16 @@ def sample_images(
     clip_x0: bool = True,
     trajectory_points: int = 0,
     device: str | torch.device = "cpu",
+    x_T: Optional[torch.Tensor] = None,
 ) -> SampleResult:
     """Seeded sampling. All noise comes from one CPU ``torch.Generator(seed)``.
 
     ``steps=None`` means all T steps. ``trajectory_points=K>=2`` records K evenly
     spaced loop steps (state ENTERING the step: x_t and the predicted x0 at that
     timestep) plus a final entry for the clean result.
+
+    ``x_T`` (``[n,1,28,28]``, only with ``eta=0``) supplies the initial noise, so a
+    batch can use one seed per image (``api.evaluation``); ``seed`` is then unused.
     """
     T = schedule.T
     steps = T if steps is None else steps
@@ -349,7 +353,12 @@ def sample_images(
         rec_idx = set(torch.linspace(0, steps - 1, trajectory_points).round().long().tolist())
     trajectory: List[dict] = []
 
-    x = torch.randn(n, 1, IMG_SIZE, IMG_SIZE, generator=g).to(device)
+    if x_T is None:
+        x = torch.randn(n, 1, IMG_SIZE, IMG_SIZE, generator=g).to(device)
+    else:
+        if eta != 0 or x_T.shape != (n, 1, IMG_SIZE, IMG_SIZE):
+            raise ValueError("x_T needs eta=0 and shape [n,1,28,28]")
+        x = x_T.to(device)
     for i, tau in enumerate(ts):
         ab_t = ab[tau]
         ab_prev = ab[ts[i + 1]] if i + 1 < len(ts) else 1.0

@@ -23,6 +23,9 @@ checkpoints/
 *.pth
 *.ckpt
 *.safetensors
+# Except the two registered checkpoints that Render serves (see models/SHA256SUMS).
+!models/vae/best.pt
+!models/ddpm/best.pt
 
 # Signing keys -- never commit private material
 keys/

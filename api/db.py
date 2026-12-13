@@ -24,6 +24,7 @@ from typing import List, Optional
 
 from dotenv import load_dotenv
 from supabase import Client, create_client
+from supabase.lib.client_options import ClientOptions
 
 # Local development: load the repository-root .env (api/db.py -> api -> root).
 # override=False keeps real environment variables (e.g. on Render) in priority,
@@ -31,6 +32,7 @@ from supabase import Client, create_client
 load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
 
 _client: Optional[Client] = None
+DB_TIMEOUT_SECONDS = 10  # per request; the library default is 120
 
 _RUN_COLS = (
     "id,dataset_id,lr,batch_size,epochs,recon_loss,kl,elbo,created_at,"
@@ -45,7 +47,7 @@ def get_client() -> Client:
     if _client is None:
         url = os.environ["SUPABASE_URL"]
         key = os.environ["SUPABASE_SERVICE_KEY"]
-        _client = create_client(url, key)
+        _client = create_client(url, key, options=ClientOptions(postgrest_client_timeout=DB_TIMEOUT_SECONDS))
     return _client
 
 
@@ -289,3 +291,25 @@ def list_samples(limit: int, offset: int) -> tuple[List[dict], int]:
 def insert_reconstruction_input(input_sha256: str) -> None:
     """Migration 005: the upload's hash is the only thing stored about it."""
     get_client().table("reconstruction_inputs").insert({"input_sha256": input_sha256}).execute()
+
+
+# ---------------------------------------------------------------------------
+# GenStudio: evaluation history (migration 006)
+# ---------------------------------------------------------------------------
+def record_evaluation(record: dict) -> None:
+    """Atomic history insert plus, for canonical records, the run's metric columns."""
+    get_client().rpc("record_run_evaluation", {"p_record": record}).execute()
+
+
+def run_evaluations(run_ids: List[int], limit: int = 100) -> List[dict]:
+    """Newest first."""
+    resp = (
+        get_client()
+        .table("run_evaluations")
+        .select("id,run_id,canonical,record,recorded_at")
+        .in_("run_id", run_ids)
+        .order("recorded_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return resp.data

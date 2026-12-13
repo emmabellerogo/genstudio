@@ -266,12 +266,13 @@ def sample_ddpm(req: SampleDdpmRequest) -> dict:
 
         from api import sampling
 
-        images = []
+        images, trajectory = [], []
         for i in range(req.batch_size):
             seed = req.seed + i
             png, metadata = sampling.ddpm_png(
                 model.nets[req.weights], model.schedule,
                 seed=seed, steps=steps, eta=eta, clip_x0=req.clip_x0,
+                trajectory=trajectory, frames=req.trajectory_frames or 0,
             )
             settings = ddpm_settings(metadata, weights=req.weights, torch_version=torch.__version__)
             images.append((png, seed, settings, None))
@@ -283,7 +284,13 @@ def sample_ddpm(req: SampleDdpmRequest) -> dict:
             "weights": req.weights,
             "seed_rule": "image i uses seed + i",
         }
-        return _audited(model, signer, images, shared)
+        response = _audited(model, signer, images, shared)
+        if req.trajectory_frames:  # batch_size is 1; frames are returned, never signed or stored
+            encode = lambda png: base64.b64encode(png).decode("ascii")
+            response["samples"][0]["trajectory"] = [
+                {"timestep": t, "x_t_png": encode(x_t), "x0_pred_png": encode(x0)} for t, x_t, x0 in trajectory
+            ]
+        return response
 
 
 # --------------------------------------------------------------- reconstruction
@@ -432,19 +439,108 @@ def public_key() -> dict:
     }
 
 
-def _metric(value, low, high) -> dict:
+DATASET_CARD = {
+    "name": "MNIST",
+    "content": "70,000 grayscale 28x28 images of handwritten digits 0-9, distributed via torchvision",
+    "license_note": "commonly distributed as CC BY-SA 3.0; confirm with the source before redistribution",
+    "splits": "55,000 train and 5,000 validation (seed 42) from the official 60,000; 10,000 official test",
+    "evaluation_reference": "official test images only; never used for training or checkpoint selection",
+    "limits": "centred, size-normalised digits; not representative of general handwriting or natural images",
+}
+METRIC_LIMITATIONS = [
+    "FID and IS use an ImageNet-trained InceptionV3; MNIST digits are far outside that domain.",
+    "IS is not digit-class accuracy and says nothing about matching the MNIST distribution.",
+    "Both metrics depend on the sample count (finite-sample bias); compare only equal conditions.",
+    "A bootstrap interval reflects resampling variability only, not bias, retraining or domain mismatch.",
+]
+
+
+def _metric(value, low, high, stored: Optional[dict] = None) -> dict:
     if value is None:
         return {"status": "not evaluated"}
-    return {"status": "evaluated", "value": value, "ci_low": low, "ci_high": high}
+    out = {"status": "evaluated", "value": value, "ci_low": low, "ci_high": high}
+    if stored:
+        interval = stored.get("interval") or {}
+        out["split_std"] = stored.get("split_std")
+        out["ci_method"] = interval.get("method") if interval.get("available") else None
+        out["ci_unavailable_reason"] = None if interval.get("available") else interval.get("reason")
+    return out
+
+
+def _evaluation_summary(row: dict) -> dict:
+    record = row["record"]
+    protocol, metrics = record["protocol"], record["metrics"]
+    return {
+        "evaluation_id": row["id"],
+        "recorded_at": row["recorded_at"],
+        "canonical": row["canonical"],
+        "fid": metrics["fid"]["value"],
+        "inception_score": metrics["inception_score"]["value"],
+        "sampler": record["sampler"],
+        "n_generated": protocol["generation"]["n"],
+        "n_reference": protocol["reference"]["n"],
+        "protocol_id": record["protocol_id"],
+        "comparison_key": record["comparison_key"],
+        "protocol": protocol,
+        "environment": record["environment"],
+        "reference_inception_score": metrics.get("reference_inception_score"),
+        "timing": record.get("timing"),
+    }
+
+
+def _history(run_ids: list) -> Optional[dict]:
+    """``{run_id: rows}``, or None if unreadable (e.g. migration 006 not applied)."""
+    if not run_ids:
+        return {}
+    try:
+        history: dict = {}
+        for row in db.run_evaluations(run_ids):
+            history.setdefault(row["run_id"], []).append(row)
+        return history
+    except Exception as exc:
+        log.warning("evaluation history unavailable: %s (code=%s)", type(exc).__name__, getattr(exc, "code", None))
+        return None
+
+
+def _comparison(runs: list) -> dict:
+    """Only the two SERVED runs, and only when measured under identical conditions."""
+    served = {r["model_family"]: r for r in runs if r["configured_for_serving"]}
+    if set(served) != {"vae", "ddpm"}:
+        return {"comparable": False, "reason": "a served run is missing for one model family"}
+    pair = [served["vae"], served["ddpm"]]
+    if any(r["evaluation"] is None for r in pair):
+        return {"comparable": False, "reason": "both served runs need a stored canonical evaluation"}
+    if pair[0]["evaluation"]["comparison_key"] != pair[1]["evaluation"]["comparison_key"]:
+        return {"comparable": False, "reason": "the evaluations used different conditions"}
+    return {
+        "comparable": True,
+        "reason": "same reference images, sample count, preprocessing, extractor, versions and feature device",
+        "run_ids": [r["run_id"] for r in pair],
+    }
 
 
 @router.get("/metrics", response_model=MetricsResponse, tags=["audit"])
 def metrics() -> dict:
     """Stored values for registered MNIST runs. Nothing is computed or filled in here."""
     rows = _database(db.model_runs)
+    history = _history([r["id"] for r in rows])
     out = []
     for row in rows:
         hyper = row.get("hyperparameters") or {}
+        stored = []
+        for item in (history or {}).get(row["id"], []):
+            try:
+                stored.append((item["record"]["metrics"], _evaluation_summary(item)))
+            except (KeyError, TypeError):
+                log.warning("skipping a malformed evaluation row for run %s", row["id"])
+        # The protocol is attached only if it really produced the numbers on the run row.
+        source_metrics, source = next(
+            (
+                (m, s) for m, s in stored
+                if s["canonical"] and s["fid"] == row.get("fid") and s["inception_score"] == row.get("is_score")
+            ),
+            ({}, None),
+        )
         out.append(
             {
                 "run_id": row["id"],
@@ -459,11 +555,24 @@ def metrics() -> dict:
                     if hyper.get("dataset")
                     else None
                 ),
-                "fid": _metric(row.get("fid"), row.get("fid_ci_low"), row.get("fid_ci_high")),
-                "inception_score": _metric(row.get("is_score"), row.get("is_ci_low"), row.get("is_ci_high")),
+                "fid": _metric(
+                    row.get("fid"), row.get("fid_ci_low"), row.get("fid_ci_high"), source_metrics.get("fid")
+                ),
+                "inception_score": _metric(
+                    row.get("is_score"), row.get("is_ci_low"), row.get("is_ci_high"),
+                    source_metrics.get("inception_score"),
+                ),
+                "evaluation": source,
+                "evaluation_history": [s for _, s in stored],
             }
         )
-    return {"runs": out}
+    return {
+        "runs": out,
+        "history_available": history is not None,
+        "comparison": _comparison(out),
+        "dataset_card": DATASET_CARD,
+        "limitations": METRIC_LIMITATIONS,
+    }
 
 
 @router.get("/readyz", response_model=Readiness, tags=["ops"])

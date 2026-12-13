@@ -43,12 +43,28 @@ def vae_decode_png(model, z: list[float]) -> bytes:
     return png_bytes(model.decode(torch.tensor([z], dtype=torch.float32))[0])
 
 
-def ddpm_png(net, schedule, *, seed: int, steps: int, eta: float, clip_x0: bool) -> tuple[bytes, dict]:
-    """``(png, sampling metadata)`` for one image."""
+def ddpm_png(
+    net, schedule, *, seed: int, steps: int, eta: float, clip_x0: bool, trajectory: list | None = None,
+    frames: int = 0,
+) -> tuple[bytes, dict]:
+    """``(png, sampling metadata)`` for one image.
+
+    With ``frames >= 2``, that many evenly spaced states of THIS run plus the
+    final image are appended to ``trajectory`` as ``(timestep, x_t_png, x0_png)``.
+    Recording does not change the noise or the result.
+    """
     from api.mnist_ddpm import sample_images
 
     with torch.inference_mode():
-        result = sample_images(net, schedule, 1, steps=steps, eta=eta, seed=seed, clip_x0=clip_x0)
+        result = sample_images(
+            net, schedule, 1, steps=steps, eta=eta, seed=seed, clip_x0=clip_x0, trajectory_points=frames
+        )
+    for state in result.trajectory:
+        trajectory.append((
+            state["timestep"],
+            png_bytes((state["x_t"][0] + 1) / 2),
+            png_bytes((state["x0_pred"][0] + 1) / 2),
+        ))
     return png_bytes(result.images[0]), result.metadata
 
 

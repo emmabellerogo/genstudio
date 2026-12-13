@@ -1,127 +1,68 @@
-# Gen-It — Three-Cloud Template (Variational Autoencoder)
+# GenStudio: a generative sampling service with a provenance story
 
-> The same three-cloud architecture as the base template
-> (**Streamlit UI ⇄ FastAPI Model API ⇄ Supabase Data**), with the middle box
-> swapped for a **variational autoencoder (VAE)** that learns a **2-D latent
-> space** over synthetic images and then generates, reconstructs, and
-> interpolates in it. The deploy steps are identical, so follow the main
-> [three-cloud TUTORIAL](../Topic_1_three-cloud/TUTORIAL.md).
+A VAE (20-D latent) and a DDPM trained on MNIST, served by a FastAPI service that
+signs a provenance manifest for every generated sample and logs it to Supabase.
+A Streamlit app samples both models, compares them and audits any past sample.
 
-## Live deployment URLs (fill these in)
+## Live deployment URLs
 
 | Tier | Platform | URL |
 |------|----------|-----|
-| **UI** | Streamlit Community Cloud | `https://<your-app>.streamlit.app` |
-| **API** | Render.com | `https://<your-api>.onrender.com` |
-| **Data** | Supabase | `https://<your-project-ref>.supabase.co` |
+| **UI** | Streamlit Community Cloud | PENDING (not deployed) |
+| **API** | Render | PENDING (not deployed) |
+| **Data** | Supabase | PENDING (add the project URL) |
 
-> Replace the placeholders above with your real URLs once deployed.
+## Documents
 
----
-
-## What it does
-
-Gen-It demonstrates **latent-variable generative modelling**. A VAE compresses
-each 28×28 synthetic shape into a **2-D latent** vector and reconstructs it,
-trained **unsupervised** by maximising the ELBO (reconstruction + KL). Because
-the latent space is 2-D, the UI exposes it four ways: **Generate** decodes a
-point you pick with two sliders (or a prior sample); **Reconstruct** encodes an
-image to its posterior mean and decodes it, scoring the pixel error;
-**Interpolate** walks a straight line between two images' latents; and **Latent
-Scatter** plots where each (known) class lands. You pick the hyperparameters; the
-API trains with Adam, reports held-out **reconstruction loss / KL / ELBO**, and
-persists every run. Only an image's **sha256 hash** + shape + reconstruction MSE
-is logged — never the pixels.
-
-## What changed from the base template (the reusable pattern in action)
-
-The three-cloud split and the file layout are identical to *Regress-It*. Only the
-middle box changed:
-
-| Aspect | Regress-It | Gen-It |
-|--------|----------------------|---------------------|
-| Model | `nn.Linear(1,1)` + SGD | MLP **VAE** (2-D latent) + Adam |
-| Task | regression | **unsupervised** reconstruction + generation |
-| Metrics | MSE / MAE / R² | reconstruction loss / KL / **ELBO** |
-| Input | one scalar `x` | a 28×28 image |
-| Interactivity | — | **latent sliders** + **interpolation** + **2-D latent scatter** |
-| Extra endpoints | — | `/generate`, `/reconstruct`, `/interpolate`, `/latent_scatter`, `/classes` |
-| Privacy invariant | — | store image **hash + recon error**, never pixels |
-| Tables | datasets · runs · predictions | datasets · runs · **run_artifacts** · image_metadata |
-
-Everything else — UI as a thin client (no torch), API as the only writer,
-Supabase as the single source of truth, service-role vs anon keys, RLS on
-`runs`, the four test categories — is unchanged.
+- [Model card](MODEL_CARD.md)
+- [Dataset card](docs/DATASET_CARD.md)
+- [Theory](docs/THEORY_DRAFT.md) and [ethics](docs/ETHICS_DRAFT.md) (AI-assisted drafts)
+- [Rubric checklist](docs/RUBRIC_CHECKLIST.md)
+- [Deployment steps](docs/DEPLOYMENT.md)
+- Evaluation methodology: [FID / Inception Score and sampling speed](#fid--inception-score-and-sampling-speed)
+- [Data persisted / not persisted](#data-persisted--not-persisted)
 
 ## Architecture
 
 ```
-┌──────────────────────┐   HTTPS/JSON    ┌──────────────────────────┐   service-role   ┌──────────────────┐
-│  Streamlit Cloud     │ ──────────────► │  FastAPI on Render        │ ───────────────► │  Supabase        │
-│  (ui/app.py)         │  generate /     │  (api/main.py)            │   full access    │  Postgres        │
-│  thin client, no ML  │  reconstruct /  │  variational autoencoder  │                  │  datasets/runs/  │
-│  sliders + scatter   │  interpolate    │  (from scratch, torch)    │                  │  run_artifacts/  │
-│                      │ ◄────anon key,  │                          │                  │  image_metadata  │
-│                      │   read-only ────┼──────────────────────────┼──────────────────►│  (RLS: anon can  │
-└──────────────────────┘   SELECT runs   └──────────────────────────┘                  │   only SELECT    │
-                                                                                        │   runs)          │
-                                                                                        └──────────────────┘
+Streamlit UI  --HTTPS-->  FastAPI (models, signing)  --service-role-->  Supabase
+      \------------------ anon key, read-only audit queries -----------------^
 ```
 
-## Project structure
+The UI has no ML dependencies or privileged keys. The API is the only writer.
 
-```
-gen-it/
-├── README.md                 # This file
-├── MODEL_CARD.md             # Model details, VAE, privacy, limitations
-├── shared/
-│   ├── schemas.py            # Pydantic API contract
-│   └── data.py               # Synthetic shape-image generator + class contract
-├── api/                      # FastAPI tier (deploys to Render)
-│   ├── main.py               # Endpoints
-│   ├── training.py           # VAE (encoder/decoder) + latent operations + artifact (de)serialization
-│   ├── db.py                 # Supabase (service-role) data access
-│   ├── configs/default.yaml
-│   └── requirements.txt
-├── ui/
-│   ├── app.py                # 8-tab thin client (train → generate → reconstruct → interpolate → scatter)
-│   ├── requirements.txt      # No torch (pandas only)
-│   └── .streamlit/secrets.toml.example
-├── db/
-│   ├── migrations/001_init.sql
-│   └── seed.py
-├── tests/                    # pytest suite
-├── render.yaml               # Render blueprint
-├── requirements-dev.txt
-└── .env.example
-```
+| Path | Contents |
+|------|----------|
+| `api/` | FastAPI service, MNIST models, training, provenance, evaluation |
+| `shared/` | Request and response contracts |
+| `ui/` | Streamlit app |
+| `db/migrations/` | Supabase schema, applied by hand in order |
+| `tests/` | Offline tests; live checks are opt-in |
+
+The repository started from a course template (a VAE on synthetic shapes). Its
+endpoints are still routed and are described under "Legacy template endpoints".
 
 ## Quickstart (local)
 
 ```bash
-cd gen-it
-
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
-pytest -q            # tests pass; live-Supabase tests are opt-in and skip
+pytest -q            # offline; live checks are opt-in and skip
 
-cp .env.example .env                                   # API: SUPABASE_URL + SERVICE key
-cp ui/.streamlit/secrets.toml.example ui/.streamlit/secrets.toml
+cp .env.example .env                                   # API: Supabase URL, service key, signing, checkpoints
+cp ui/.streamlit/secrets.toml.example ui/.streamlit/secrets.toml   # UI: API URL, Supabase URL, ANON key
 
-# terminal 1 (the switch enables the template's /datasets and /train, local only)
-GENSTUDIO_ENABLE_LEGACY_WRITES=true uvicorn api.main:app --reload --port 8000
-streamlit run ui/app.py                                # terminal 2
+uvicorn api.main:app --port 8000                       # terminal 1
+cd ui && streamlit run app.py                          # terminal 2 (secrets are read from ui/)
 ```
 
-For the MNIST models see [Serving the MNIST models](#serving-the-mnist-models-genstudio),
-including the [migration order](#migration-order). On a public deployment the
-template's Train tab is disabled.
-
-To deploy to the three clouds, follow **Part E** of the main
-[TUTORIAL](../Topic_1_three-cloud/TUTORIAL.md): apply
-`db/migrations/001_init.sql` in the Supabase SQL Editor → deploy the API from
-`render.yaml` on Render → deploy the UI on Streamlit Community Cloud.
+The UI has seven tabs: Concepts, Sample from VAE, Sample from DDPM, Reconstruct,
+Evaluation, Sample Audit, and Provenance & Model Card. Sample Audit reads Supabase
+with the anon key and checks signatures only if `PROVENANCE_PUBLIC_KEY` is set to
+a public key you trust. For the models see
+[Serving the MNIST models](#serving-the-mnist-models-genstudio), including the
+[migration order](#migration-order).
 
 ## MNIST data (GenStudio)
 
@@ -303,6 +244,10 @@ on every image. They are **not** the final model.
 
 **3. Full training (resumable; adjust `--max-epochs` after benchmarking):**
 
+**The registered model** was trained for 50 epochs on MPS (about 84 minutes); its
+best validation epoch was the last one, so convergence is not demonstrated. The
+command below is the original provisional plan, not the recorded run.
+
 ```bash
 .venv/bin/python -m api.train_mnist_ddpm --run-name full --device cpu \
   --seed 42 --batch-size 128 --lr 2e-4 --max-epochs 100 --ema-decay 0.999
@@ -434,7 +379,7 @@ be a `runs` row whose `model_family` matches the manifest.
 | Check | What it exercises | Result |
 |---|---|---|
 | Live audit check (`tests/test_live_audit.py`), run by hand on the team Supabase project, recorded 2026-12-12 | Real Supabase REST API and Postgres | **4 passed, 1 warning** |
-| Offline suite (plain `pytest`) | Python code with a mocked database; **not** the SQL | 205 passed, 6 skipped |
+| Offline suite (plain `pytest`), run 2026-12-13 | Python code with a mocked database; **not** the SQL | 251 passed, 7 skipped |
 
 The live check passed only after the `runs` grants now in
 `004_runs_service_role_grants.sql` were applied by hand. It has not been run
@@ -515,8 +460,14 @@ Interactive API documentation is at `http://localhost:8000/docs`.
 | `GET` | `/samples?limit=&offset=` | Newest first, with run, manifest summary and thumbnail |
 | `GET` | `/provenance/{sample_id}` | Signed envelope; 404 if unknown |
 | `GET` | `/public-key` | Current public key and `key_id` |
-| `GET` | `/metrics` | Stored values; FID/IS say `not evaluated` until computed |
+| `GET` | `/metrics` | Read-only: stored values, evaluation conditions and history, dataset card, comparability; FID/IS say `not evaluated` until persisted |
+| `POST` | `/evaluations`, `/evaluations/{job_id}/persist` | Operator only, disabled by default (see FID / IS below) |
 | `GET` | `/readyz` | 200 only if the GenStudio tables are readable and the signing key and both models work; the server log names a failing table and error code. Write privileges are not checked |
+
+**Denoising animation.** `POST /sample_ddpm` with `"trajectory_frames": 2..20`
+(and `batch_size` 1) also returns that many evenly spaced states of the same run,
+plus the final one, which is byte-identical to the signed image. Intermediate
+frames are **not** signed or stored.
 
 ### Examples
 
@@ -616,7 +567,8 @@ current key is served.
 kind has no value. `/healthz` and `/version` are unchanged.
 
 `POST /datasets` and `POST /train` are unauthenticated writes, so they are
-**disabled by default** (403). To use the template's Train tab **locally**:
+**disabled by default** (403), as are `/generate`, `/reconstruct`, `/interpolate` and
+`/latent_scatter`. To use the template's Train tab **locally**:
 
 ```bash
 GENSTUDIO_ENABLE_LEGACY_WRITES=true .venv/bin/uvicorn api.main:app --port 8000
@@ -633,7 +585,7 @@ reconstruction routes write audit rows, all without authentication or a rate lim
 .venv/bin/python -m pytest -q     # tiny models, fake database, external network blocked
 ```
 
-The **end-to-end check** is opt-in and has not been run. It uses the real
+The **end-to-end check** is opt-in; run by hand, it passed (four signed samples verified). It uses the real
 checkpoints, registered runs, your signing key and real Supabase, and checks both
 samplers, the `/samples` joins, provenance retrieval, signatures and image and
 thumbnail hashes, trusting `keys/provenance_ed25519_public.pem` (or
@@ -649,10 +601,135 @@ GENSTUDIO_LIVE_E2E=1 .venv/bin/python -m pytest tests/test_live_e2e.py -v -s
 The template round-trip test also writes to Supabase and now needs
 `GENSTUDIO_LIVE_ROUNDTRIP=1`.
 
-**Not done yet.** FID/IS computation; getting the git-ignored checkpoints onto
-Render; checking memory and speed on the Render free tier.
+**Not done yet.** The full 10,000-image FID/IS run and its persistence; getting
+the git-ignored checkpoints onto Render; checking memory and speed on the Render
+free tier.
 
-## API endpoints
+## FID / Inception Score and sampling speed
+
+No final results yet: only smoke runs (64 images) have been made.
+
+### Protocol
+
+| Item | Value |
+|------|-------|
+| Library | `torch-fidelity==0.4.0`, `inception-v3-compat`, weights SHA-256 `6726825d0af5…` (pinned) |
+| Reference | all 10,000 official MNIST test images (smaller runs: a seeded subset, seed 2026) |
+| Generated | 10,000 per model; image `i` uses seed `1,000,000 + i`, the API's per-image rule, computed in batches |
+| VAE | decoder on N(0, I) prior draws |
+| DDPM | **DDPM-trained, DDIM sampling**: 50 steps, eta=0, clipped x0, EMA weights (not 1000-step ancestral DDPM) |
+| Preprocessing | [0,1] floats, rounded to uint8, gray repeated to RGB; torch-fidelity then resizes (TF1-style bilinear, 299x299) and applies `(x-128)/128`. Nothing is resized or normalised beforehand |
+| IS | 10 splits; the split standard deviation is **not** a confidence interval |
+
+Each run writes `artifacts/evaluations/<time>/result_<family>.json`: checkpoint
+SHA-256, versions, platform, devices, batch sizes, sampler, seeds, reference
+indices hash (the list is in `reference_indices.json`), pixel hashes and the git
+commit. Exact pixel and metric repeats are expected only on the same machine,
+devices, versions and batch sizes (CPU and MPS smoke FIDs differed by under 0.001).
+
+### Intervals
+
+95% intervals are `point +/- 1.96 x` the bootstrap standard deviation, from cached
+features (Inception is not rerun). IS resamples the generated logits; FID
+resamples reference and generated features independently. Percentiles and the
+bootstrap mean are stored too, because resampling with replacement shifts both
+metrics. The interval does not correct finite-sample bias and says nothing about
+retraining variability. A FID replicate costs about 3 s at 10,000 images using a
+symmetric form of the same trace (about 1e-6 relative agreement with
+torch-fidelity, checked before use); torch-fidelity's own routine took 8-27 s.
+FID intervals are marked **unavailable, with the reason**, if not requested or if
+there are at most 2048 images per set.
+
+### What these metrics can and cannot say (MNIST)
+
+- **FID** compares Gaussian summaries of ImageNet InceptionV3 features. 28x28
+  gray digits upsampled to 299x299 are far from that network's training data, so
+  it may weigh stroke texture and blur over digit identity. It depends on sample
+  count and can look good for a model that copies training images.
+- **IS** rewards confident and varied *ImageNet* class predictions. It is **not
+  digit-class accuracy**, ignores the reference set, and can miss mode dropping
+  within a digit. Real MNIST scores low (about 1.7 on 64 test images).
+- Neither detects memorisation. Read both beside the sample galleries.
+
+### Sampling speed
+
+Timing covers generation (including transfer to CPU) and PNG encoding, reported
+separately; model loading, signing, database and network are excluded. After
+warm-up, repeated trials give mean, standard deviation, median, min and max batch
+latency, ms/image and images/s. `batch` mode measures throughput; `per_image`
+mode mirrors the API's one-seed-at-a-time path. Compare models only on the same
+device and mode.
+
+Smoke timing on an Apple M2 (3 trials, DDIM 50; indicative only), generation ms/image:
+
+| Device, mode, images | VAE | DDPM |
+|---|---|---|
+| CPU, batch, 16 | 0.02 | 473 |
+| CPU, per_image, 8 | 0.07 | 246 |
+| MPS, batch, 16 | 0.10 | 74 |
+
+### Commands
+
+```bash
+.venv/bin/python -m api.mnist_data                     # once, if MNIST is not cached
+.venv/bin/python -m api.evaluate download-weights      # once, about 92 MB
+
+# smoke: proves the pipeline only
+.venv/bin/python -m api.evaluate smoke vae ddpm
+.venv/bin/python -m api.evaluate cross-check vae ddpm  # equals torch_fidelity.calculate_metrics
+
+# full (canonical) evaluation
+OPENBLAS_NUM_THREADS=4 .venv/bin/python -m api.evaluate run vae ddpm \
+    --device mps --generation-device mps --bootstrap 1000 --fid-bootstrap 200 --max-seconds 10800
+
+# timing: run on an otherwise idle machine
+for d in cpu mps; do
+  .venv/bin/python -m api.evaluate timing vae ddpm --device $d --mode batch --images 64 --repeats 10
+done
+.venv/bin/python -m api.evaluate timing vae ddpm --device cpu --mode per_image --images 16 --repeats 5
+
+# persistence (needs migration 006): preview, then write
+.venv/bin/python -m api.evaluate persist <result_vae.json> --timing <timing.json>
+.venv/bin/python -m api.evaluate persist <result_vae.json> --timing <timing.json> --yes
+```
+
+`--n` below 10,000 runs faster, but FID is then biased upwards, intervals widen
+and the result is non-canonical: stored in history only, never in `runs.fid`.
+
+### Persistence and the API
+
+Migration `006_evaluations.sql` (**not yet applied** to Supabase) adds the
+`run_evaluations` history table. Its function is the only write path: it rejects a
+missing or non-false smoke flag and missing, non-numeric, non-finite or
+inconsistent metric fields. It also revokes `UPDATE` on `runs` from the API roles.
+It passed 45 checks in a disposable local Postgres with Supabase-like roles and
+default grants; effective grants on the real project must still be checked (queries
+in the file header).
+
+**Reduced-count evaluations never populate the canonical `runs` metrics**: under
+the current rule both the generated and reference sets must have 10,000 images.
+
+Persisted: metrics, intervals, protocol, environment and
+optional timing. Not persisted: generated images, features, reference index list
+(only its hash), Inception weights. Only the canonical protocol fills the run's
+FID/IS columns; earlier evaluations remain in history.
+
+`POST /evaluations` needs `GENSTUDIO_ENABLE_EVALUATION=true` and a bearer
+`GENSTUDIO_EVAL_TOKEN` of 32+ characters; storing also needs
+`GENSTUDIO_ENABLE_EVALUATION_PERSIST=true`. One job runs at a time, holds the
+generation slot (sampling returns 429), stops at `GENSTUDIO_EVAL_TIMEOUT_SECONDS`
+(default 3 h, checked between batches) and lives in one process's memory, so **a
+restart loses it**. It needs the weights and MNIST already on disk and will not
+fit Render's free tier; use the CLI locally.
+
+### CI
+
+`.github/workflows/ci.yml` runs the offline tests, plus **real** torch-fidelity on
+a fixed synthetic fixture (`tests/test_live_fidelity.py`). The fixture job does
+**not** reproduce the reported model metrics: CI has no checkpoints and does not
+run the 10,000-image protocol.
+
+## Legacy template API endpoints
 
 The synthetic-shape template endpoints (MNIST ones are listed above):
 
@@ -670,13 +747,3 @@ The synthetic-shape template endpoints (MNIST ones are listed above):
 | `GET`  | `/classes` | The class labels used to colour the latent scatter |
 | `GET`  | `/healthz` | Liveness / DB ping |
 | `GET`  | `/version` | Build SHA + torch version |
-
-## Checklist
-
-- [ ] Three live URLs listed at the top of this README
-- [ ] `datasets`, `runs`, `run_artifacts`, `image_metadata` tables with RLS
-- [ ] 6+ API endpoints
-- [ ] 8 Streamlit tabs (Concepts, Train, Generate, Reconstruct, Interpolate, Latent Scatter, Run History, Model Card)
-- [ ] VAE trains unsupervised (held-out recon loss / KL / ELBO)
-- [ ] pytest suite passing
-- [ ] `MODEL_CARD.md` completed

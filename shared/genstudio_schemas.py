@@ -6,7 +6,7 @@ Server-configured limits (batch size, DDPM step budget) are checked in
 """
 from __future__ import annotations
 
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -58,9 +58,14 @@ class SampleDdpmRequest(_Request):
     eta: Optional[float] = Field(None, ge=0, le=1, allow_inf_nan=False, description="ddim default 0; ddpm is 1.")
     clip_x0: bool = True
     weights: Literal["ema", "raw"] = "ema"
+    trajectory_frames: Optional[int] = Field(
+        None, ge=2, le=20, description="Also return intermediate denoising frames; batch_size must be 1."
+    )
 
     @model_validator(mode="after")
     def _seeds_fit(self):
+        if self.trajectory_frames is not None and self.batch_size != 1:
+            raise ValueError("trajectory_frames needs batch_size 1")
         if self.seed + self.batch_size - 1 > MAX_SEED:
             raise ValueError(f"seed + batch_size - 1 must not exceed {MAX_SEED}")
         return self
@@ -68,6 +73,14 @@ class SampleDdpmRequest(_Request):
 
 class _Response(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
+
+
+class TrajectoryFrame(_Response):
+    """A denoising state from the run that produced the sample. NOT signed or stored."""
+
+    timestep: Union[int, Literal["final"]]
+    x_t_png: str = Field(..., description="base64 PNG of the noisy state, clipped to the display range.")
+    x0_pred_png: str = Field(..., description="base64 PNG of the model's predicted clean image.")
 
 
 class AuditedSample(_Response):
@@ -78,6 +91,7 @@ class AuditedSample(_Response):
     sha256: str
     provenance_url: str
     z: Optional[List[float]] = None
+    trajectory: Optional[List[TrajectoryFrame]] = Field(None, description="Only if trajectory_frames was set.")
 
 
 class SampleResponse(_Response):
@@ -145,6 +159,28 @@ class Metric(_Response):
     value: Optional[float] = None
     ci_low: Optional[float] = None
     ci_high: Optional[float] = None
+    ci_method: Optional[str] = None
+    ci_unavailable_reason: Optional[str] = None
+    split_std: Optional[float] = Field(None, description="IS only: spread across splits, NOT a 95% interval.")
+
+
+class EvaluationSummary(_Response):
+    """One stored evaluation and the conditions it was measured under."""
+
+    evaluation_id: str
+    recorded_at: str
+    canonical: bool
+    fid: float
+    inception_score: float
+    sampler: Dict[str, Any]
+    n_generated: int
+    n_reference: int
+    protocol_id: str
+    comparison_key: str
+    protocol: Dict[str, Any]
+    environment: Dict[str, Any]
+    reference_inception_score: Optional[float] = None
+    timing: Optional[Dict[str, Any]] = None
 
 
 class RunMetrics(_Response):
@@ -158,10 +194,24 @@ class RunMetrics(_Response):
     dataset: Optional[Dict[str, Any]]
     fid: Metric
     inception_score: Metric
+    evaluation: Optional[EvaluationSummary] = Field(
+        None, description="The stored evaluation that produced fid / inception_score."
+    )
+    evaluation_history: List[EvaluationSummary] = []
+
+
+class Comparison(_Response):
+    comparable: bool
+    reason: str
+    run_ids: List[int] = []
 
 
 class MetricsResponse(_Response):
     runs: List[RunMetrics]
+    history_available: bool
+    comparison: Comparison
+    dataset_card: Dict[str, Any]
+    limitations: List[str]
 
 
 class Readiness(_Response):

@@ -20,7 +20,7 @@ import torch
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from api import db, genstudio
+from api import db, evaluation_api, genstudio
 from api.training import (
     generate as vae_generate,
     interpolate as vae_interpolate,
@@ -65,6 +65,8 @@ app.add_middleware(
 
 # MNIST VAE/DDPM sampling, provenance and audit endpoints.
 genstudio.install(app)
+# Operator-only FID/IS jobs; refuses everything unless explicitly enabled.
+app.include_router(evaluation_api.router)
 
 
 def _git_sha() -> str:
@@ -185,7 +187,7 @@ def list_runs() -> list[Run]:
 # ---------------------------------------------------------------------------
 # generate  (decode a latent point; the interactive slider endpoint)
 # ---------------------------------------------------------------------------
-@app.post("/generate", response_model=ImageResponse, tags=["generate"])
+@app.post("/generate", response_model=ImageResponse, tags=["generate"], dependencies=[Depends(require_legacy_writes)])
 def generate(req: GenerateRequest) -> ImageResponse:
     """Decode a chosen latent point (or a prior sample) into a new image."""
     model_b64 = _artifact_or_404(req.run_id)
@@ -196,7 +198,7 @@ def generate(req: GenerateRequest) -> ImageResponse:
 # ---------------------------------------------------------------------------
 # reconstruct  (encode a synthetic sample, decode it, score the error)
 # ---------------------------------------------------------------------------
-@app.post("/reconstruct", response_model=ReconstructResponse, tags=["reconstruct"])
+@app.post("/reconstruct", response_model=ReconstructResponse, tags=["reconstruct"], dependencies=[Depends(require_legacy_writes)])
 def reconstruct(req: ReconstructRequest) -> ReconstructResponse:
     """Generate a synthetic image, encode it to its posterior mean, decode it.
 
@@ -225,7 +227,7 @@ def reconstruct(req: ReconstructRequest) -> ReconstructResponse:
 # ---------------------------------------------------------------------------
 # interpolate  (walk a straight line between two latents, decode each step)
 # ---------------------------------------------------------------------------
-@app.post("/interpolate", response_model=InterpolateResponse, tags=["interpolate"])
+@app.post("/interpolate", response_model=InterpolateResponse, tags=["interpolate"], dependencies=[Depends(require_legacy_writes)])
 def interpolate(req: InterpolateRequest) -> InterpolateResponse:
     """Encode two synthetic images and decode a straight-line latent walk between them."""
     model_b64 = _artifact_or_404(req.run_id)
@@ -238,7 +240,7 @@ def interpolate(req: InterpolateRequest) -> InterpolateResponse:
 # ---------------------------------------------------------------------------
 # latent scatter  (encode a batch to visualise the latent space)
 # ---------------------------------------------------------------------------
-@app.post("/latent_scatter", response_model=LatentScatterResponse, tags=["latent"])
+@app.post("/latent_scatter", response_model=LatentScatterResponse, tags=["latent"], dependencies=[Depends(require_legacy_writes)])
 def latent_scatter(req: LatentScatterRequest) -> LatentScatterResponse:
     """Encode a batch of labelled samples to their latent coordinates (for a scatter)."""
     model_b64 = _artifact_or_404(req.run_id)
@@ -264,6 +266,12 @@ def classes() -> ClassesResponse:
 # ---------------------------------------------------------------------------
 # ops
 # ---------------------------------------------------------------------------
+@app.get("/livez", tags=["ops"])
+def livez() -> dict:
+    """For the host's health check: the process answers. No database, no models."""
+    return {"status": "alive"}
+
+
 @app.get("/healthz", response_model=Health, tags=["ops"])
 def healthz() -> Health:
     supabase_ok = db.ping()

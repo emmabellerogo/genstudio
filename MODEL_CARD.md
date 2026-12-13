@@ -1,68 +1,135 @@
-# Model Card — Gen-It
+# Model Card: GenStudio MNIST VAE and DDPM
 
-## Model details
-- **Type:** a **variational autoencoder (VAE)** — an MLP encoder maps each 28×28
-  image to a Gaussian posterior `q(z|x) = N(mu, sigma^2)` over a **2-D latent**,
-  the reparameterisation trick samples `z = mu + sigma * eps`, and an MLP decoder
-  (sigmoid output) reconstructs the pixels. Trained with Adam by maximising the
-  ELBO (minimising reconstruction BCE + KL to `N(0, I)`) in PyTorch.
-- **Size:** `latent_dim=2`, one hidden layer of `256` units in each of the encoder
-  and decoder. The 2-D latent is deliberate: it makes the latent space directly
-  **sliderable, walkable, and plottable** in the UI.
-- **Unsupervised:** the VAE never sees the class labels during training. The known
-  class of each synthetic image is used ONLY to colour the latent scatter and to
-  check reconstruction error in tests.
-- **Four latent-space operations:**
-  1. **Generate** — decode a latent point chosen with sliders, or sampled from the
-     prior `N(0, I)`.
-  2. **Reconstruct** — encode an image to its posterior mean, decode it, score the
-     pixel MSE.
-  3. **Interpolate** — encode two images and decode a straight-line walk between
-     their latents.
-  4. **Latent scatter** — encode a labelled batch to see where each class lands.
-- **Owner:** your team (add your names).
+GenStudio serves two unconditional generators of 28x28 grayscale handwritten
+digits and records a signed provenance manifest for each served sample. Data:
+[dataset card](docs/DATASET_CARD.md). Harms and governance:
+[ethics draft](docs/ETHICS_DRAFT.md). Protocols and commands:
+[README](README.md).
+
+Both are trained from scratch in PyTorch 2.4.1 on the same 55,000/5,000
+train/validation split (seed 42). Neither sees digit labels, so you cannot ask
+either model for a particular digit.
+
+## Models
+
+| | VAE | DDPM |
+|---|---|---|
+| Code | [api/mnist_vae.py](api/mnist_vae.py) | [api/mnist_ddpm.py](api/mnist_ddpm.py) |
+| Architecture | MLP 784-512-256 to (mu, logvar), mirrored decoder with Bernoulli logits | U-Net predicting noise; 28/14/7 resolutions, channels 32/64/128, self-attention at 7x7 |
+| Latent | 20 dimensions, prior N(0, I) | No compressed latent; noise x_T is image-shaped |
+| Parameters | 1,082,680 (computed from layer sizes) | 1,840,449 |
+| Objective | Negative ELBO: summed pixel BCE + KL, beta = 1 | Noise-prediction MSE, uniform t; T = 1000, linear beta 1e-4 to 0.02 |
+| Optimiser | Adam, lr 1e-3, batch 128 | Adam, lr 2e-4, batch 128, gradient clip 1.0, EMA 0.999 (with warm-up) |
+| Run | CPU, 100 epochs (limit 100), about 664 s | Apple MPS, 50 epochs (limit 50), about 5,035 s |
+| Selected checkpoint | Epoch 90, lowest validation negative ELBO | Epoch 50, lowest validation loss of the EMA weights |
+| Sampling | Decode prior draws, supplied latents, or a line between two latents | DDIM, 50 steps, eta 0 by default; 1000-step ancestral DDPM on request; EMA weights and clipped x0 by default |
+
+## Training results (validation, not test)
+
+| Model | Quantity | Value |
+|---|---|---|
+| VAE, epoch 90 | Negative ELBO (nats/image) | 98.79 |
+| | Reconstruction BCE | 78.29 |
+| | KL | 20.51 |
+| DDPM, epoch 50 | Noise MSE, EMA weights | 0.02157 |
+| | Noise MSE, raw weights | 0.02221 |
+
+Sources: `artifacts/mnist_{vae,ddpm}/full/metrics.json` and `config.json`
+(git-ignored, so not in a fresh clone). The two objectives are different
+quantities and **cannot be compared with each other**. The VAE values use soft
+grayscale targets, so they are not comparable with binarised-MNIST results.
+
+**Convergence.** The VAE's validation objective had levelled off (best at epoch
+90; early stopping with patience 10 triggered at epoch 100). The DDPM ran a fixed
+50 epochs without early stopping and its best epoch was the last one, so these
+records do **not** show that it had converged. The noise MSE is also a weak
+indicator of sample quality.
+
+## Sample quality
+
+Galleries: `samples.png` (64 prior samples) and `reconstructions.png` (32 test
+pairs) for the VAE; a 32-sample DDIM grid and a denoising trajectory for the DDPM.
+
+Informal visual inspection of one seed (AI-assisted; the student should confirm):
+both produce mostly recognisable digits. VAE output is softer and some samples
+are ambiguous between digits; reconstructions keep identity in most pairs but
+blur fine strokes. DDPM strokes are sharper, with some broken or non-digit
+shapes. This is not a measurement, and no diversity or memorisation check has
+been done.
+
+## Test-set evaluation
+
+| Metric | VAE | DDPM (50-step DDIM) |
+|---|---|---|
+| FID (95% interval) | **PENDING** | **PENDING** |
+| Inception Score (95% interval) | **PENDING** | **PENDING** |
+
+Protocol: torch-fidelity, 10,000 generated against the 10,000 official test
+images ([api/evaluation.py](api/evaluation.py)). The full run has no results yet;
+64-image smoke runs are not results. The DDPM figures will describe DDIM
+sampling, not 1000-step DDPM.
+
+Both metrics use an ImageNet-trained InceptionV3, far from 28x28 digits. IS is
+not digit accuracy and does not compare against MNIST. Both depend on sample
+count, and neither detects memorisation.
 
 ## Intended use
-- **Primary:** an interactive teaching demo of latent-variable generative models —
-  the reparameterisation trick, the reconstruction/KL trade-off, and what a
-  low-dimensional latent space *looks like* — across three clouds.
-- **Out of scope:** any real image-generation task. The model is trained on
-  **synthetic** shapes with a known generating rule.
 
-## Data
-- Synthetic 28×28 grayscale images from `N_CLASSES` geometric classes
-  (`horizontal`, `vertical`, `diagonal`, `block`), each a simple shape plus pixel
-  noise. Generated by `shared/data.py` deterministically from a seed.
-- Only the generation **parameters** (`n_rows`, `noise`, `seed`) are stored in the
-  Supabase `datasets` table — never the pixels; they are regenerated from the seed
-  at train time.
-- **No real images or personal data** are used or stored.
-
-## Metrics
-- Held-out, computed **deterministically** by decoding the posterior **mean** (no
-  sampling): per-image reconstruction **BCE** (`recon_loss`), per-image **KL**, and
-  the **ELBO** = `-(recon_loss + kl)`.
-- Every run's metrics are persisted to the Supabase `runs` table (single source of
-  truth — not recomputed in the UI).
-
-## Privacy — what we log (and don't)
-- For every served reconstruction we store the input image's **sha256 hash + shape
-  + reconstruction MSE** in `image_metadata` — **never the raw pixels** (the "store
-  hashes, not raw payloads" invariant).
-- Fitted models (base64-pickled) live in `run_artifacts`, which is **not**
-  anon-readable; only run metrics are exposed to the UI's anon key.
+- Teaching and demonstrating VAEs, diffusion sampling, evaluation and provenance.
+- **Out of scope:** producing handwriting or figures to be read as genuine;
+  training or testing systems that make decisions about people without separate
+  validation; natural images or general handwriting; any use that treats a valid
+  manifest as proof that content is true or authentic.
 
 ## Limitations
-- A compact 2-D-latent VAE on a toy shape task; it will not generalize to natural
-  images, and reconstructions are blurry (an expected consequence of the Gaussian
-  posterior + pixel likelihood, most visible at such a small latent size).
-- A 2-D latent bottleneck is chosen for *visualisability*, not fidelity: more
-  latent dimensions would reconstruct better but could not be shown on a 2-D
-  scatter or driven by two sliders.
 
-## Ethical considerations
-- A non-technical client must be told the model's limits plainly
-  (honesty/stewardship): it is a demonstration on synthetic shapes, not a validated
-  image generator. The latent scatter and interpolation build intuition for *how* a
-  generative latent space is organised, but disclose the held-out metrics and the
-  toy-data caveat alongside it.
+- MNIST only: small, centred, size-normalised digits.
+- Uploads for reconstruction are padded and resized but not cropped or centred
+  like MNIST, so real photographs may reconstruct poorly.
+- A fixed seed reproduces PNG bytes only on the same machine, torch build and
+  thread count.
+- The sampling and reconstruction endpoints have no authentication or rate limit
+  (a one-generation-at-a-time limit is not a rate limit).
+- No watermark, content filter or memorisation test.
+
+## Provenance
+
+Each served sample gets an Ed25519-signed, **C2PA-style** manifest naming the run,
+checkpoint hash, seed, settings and image hash
+([api/provenance.py](api/provenance.py)). It is **not C2PA compliant**: nothing is
+embedded in the PNG, there is no certificate chain or trusted timestamp, and C2PA
+tools cannot read it. It shows that a holder of the trusted key signed those
+claims, not that the claims are true. See
+[what it proves](README.md#what-it-does-and-does-not-prove).
+
+## Data handling
+
+| Item | Stored |
+|---|---|
+| Generated sample | SHA-256 of the PNG, seed, settings (including a caller-supplied latent), signed manifest, preview of at most 14x14 pixels. **No full image** |
+| Uploaded reconstruction input | SHA-256 only; not publicly readable |
+| Reconstruction of an upload | Not stored |
+| Model checkpoints | Files on disk; not in the database. The run row holds the checkpoint hash and settings |
+
+The `samples` and `provenance_manifests` tables are publicly readable. A 14x14
+preview is often recognisable, so it is **not anonymisation**.
+
+## Legacy template model (not the GenStudio models)
+
+The repository still contains the course template: a separate VAE with a 2-D
+latent, trained on synthetic geometric shapes
+([api/training.py](api/training.py), [shared/data.py](shared/data.py)).
+
+- `POST /datasets` and `POST /train` are disabled unless
+  `GENSTUDIO_ENABLE_LEGACY_WRITES` is set. Its other endpoints (`/generate`,
+  `/reconstruct`, `/interpolate`, `/latent_scatter`, `/classes`) are still routed.
+- Its fitted model is stored in `run_artifacts` as base64-encoded **pickle**, and
+  is unpickled when used. Anyone able to write that table could run code on the
+  API server. The GenStudio checkpoints do not use this path; they are loaded with
+  `weights_only=True`.
+- `POST /reconstruct` logs a synthetic image's hash, size and error in
+  `image_metadata`.
+
+## Owner
+
+**[STUDENT TO COMPLETE: name and contact for this individual submission]**

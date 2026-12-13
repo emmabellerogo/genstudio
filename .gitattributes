@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Checkpoints must stay byte-identical: their SHA-256 is verified.
+*.pt binary
