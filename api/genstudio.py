@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import math
 import os
 import threading
 from contextlib import contextmanager
@@ -519,6 +520,20 @@ def _comparison(runs: list) -> dict:
     }
 
 
+def _same_stored_metric(left, right) -> bool:
+    """Allow only JSON serialization rounding between float columns and JSONB.
+
+    PostgREST may emit fewer significant digits for double precision columns
+    than for the same value in a JSONB record. This is not a metric tolerance
+    for comparing different evaluations: materially different values still fail.
+    """
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in (left, right)):
+        return False
+    return math.isfinite(left) and math.isfinite(right) and math.isclose(
+        left, right, rel_tol=1e-14, abs_tol=1e-14
+    )
+
+
 @router.get("/metrics", response_model=MetricsResponse, tags=["audit"])
 def metrics() -> dict:
     """Stored values for registered MNIST runs. Nothing is computed or filled in here."""
@@ -537,7 +552,9 @@ def metrics() -> dict:
         source_metrics, source = next(
             (
                 (m, s) for m, s in stored
-                if s["canonical"] and s["fid"] == row.get("fid") and s["inception_score"] == row.get("is_score")
+                if s["canonical"]
+                and _same_stored_metric(s["fid"], row.get("fid"))
+                and _same_stored_metric(s["inception_score"], row.get("is_score"))
             ),
             ({}, None),
         )

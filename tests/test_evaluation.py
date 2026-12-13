@@ -387,3 +387,41 @@ def test_evaluation_job_failures_release_the_slot_without_leaking(env, monkeypat
 def test_png_quantisation_matches_served_images():
     x = torch.rand(1, 28, 28, generator=torch.Generator().manual_seed(1))
     assert _pixels(png_bytes(x)) == evaluation.to_uint8_rgb(x[None])[0, 0].numpy().tobytes()
+
+
+def test_metrics_attaches_protocol_after_postgrest_float_rounding(env, models, tmp_path, monkeypatch):
+    """Regression: real /metrics response rounded float columns but not JSONB."""
+    store = Recorder(env.fake)
+    monkeypatch.setattr(env.db, "record_evaluation", store.record)
+    monkeypatch.setattr(env.db, "run_evaluations", store.read)
+    values = {
+        "vae": (21.251986032456756, 2.107169393641395, 21.2519860324568, 2.10716939364139),
+        "ddpm": (5.086890836627219, 2.0813415317998896, 5.08689083662722, 2.08134153179989),
+    }
+    for model in models:
+        record = canonical_record(model, monkeypatch, tmp_path)
+        fid, score, rounded_fid, rounded_score = values[model.family]
+        record["metrics"]["fid"]["value"] = fid
+        record["metrics"]["inception_score"]["value"] = score
+        evaluation.persist_record(record, env.db)
+        row = next(r for r in env.fake.tables["runs"] if r["id"] == env.run_ids[model.family])
+        row.update(fid=rounded_fid, is_score=rounded_score)
+
+    body = env.client.get("/metrics").json()
+    assert body["comparison"]["comparable"]
+    for row in body["runs"]:
+        assert row["evaluation"] is not None
+        assert row["evaluation"]["timing"] is None
+        assert row["inception_score"]["ci_method"] is not None
+
+    # A genuinely changed score must still lose its metadata association.
+    env.fake.tables["runs"][0]["fid"] += 0.001
+    body = env.client.get("/metrics").json()
+    assert not body["comparison"]["comparable"]
+
+
+@pytest.mark.parametrize("left,right", [(None, 1.0), (1.0, None), (True, 1.0),
+                                           (float("nan"), 1.0), (float("inf"), float("inf"))])
+def test_metric_metadata_match_rejects_invalid_numbers(left, right):
+    from api.genstudio import _same_stored_metric
+    assert not _same_stored_metric(left, right)
