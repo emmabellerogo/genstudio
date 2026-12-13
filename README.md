@@ -104,14 +104,19 @@ cd gen-it
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
-pytest -q            # tests pass; the live-Supabase test skips without creds
+pytest -q            # tests pass; live-Supabase tests are opt-in and skip
 
 cp .env.example .env                                   # API: SUPABASE_URL + SERVICE key
 cp ui/.streamlit/secrets.toml.example ui/.streamlit/secrets.toml
 
-uvicorn api.main:app --reload --port 8000              # terminal 1
+# terminal 1 (the switch enables the template's /datasets and /train, local only)
+GENSTUDIO_ENABLE_LEGACY_WRITES=true uvicorn api.main:app --reload --port 8000
 streamlit run ui/app.py                                # terminal 2
 ```
+
+For the MNIST models see [Serving the MNIST models](#serving-the-mnist-models-genstudio),
+including the [migration order](#migration-order). On a public deployment the
+template's Train tab is disabled.
 
 To deploy to the three clouds, follow **Part E** of the main
 [TUTORIAL](../Topic_1_three-cloud/TUTORIAL.md): apply
@@ -142,7 +147,515 @@ Download and inspect (about 11 MB, run from the repo root):
 .venv/bin/python -m api.mnist_data
 ```
 
+## MNIST VAE (local training)
+
+Code: [api/mnist_vae.py](api/mnist_vae.py) (model, loss, sampling, checkpoint I/O),
+[api/train_mnist_vae.py](api/train_mnist_vae.py) (training CLI),
+[api/mnist_vae_artifacts.py](api/mnist_vae_artifacts.py) (galleries). None of it
+touches FastAPI or Supabase; the legacy synthetic-shape VAE in `api/training.py`
+is unchanged. Needs `matplotlib` (in `requirements-dev.txt`) for the ELBO curve.
+
+- **Model:** MLP VAE, 784→512→256→(μ, logvar) with a mirrored decoder emitting
+  Bernoulli **logits**. Default latent dimension **20** (`--latent-dim`); the latent
+  space is not limited to 2-D. Interpolation (`MnistVAE.interpolate`) is a straight
+  line between two full latent vectors (posterior means of two images, or two prior
+  samples), decoded at each step.
+- **Objective (minimised, nats per image):** `negative ELBO = recon + β·KL`, with
+  `recon` = `binary_cross_entropy_with_logits` summed over 784 pixels, `KL` =
+  KL(q(z|x) ‖ N(0, I)) summed over latent dims, averaged over examples, **β = 1**.
+  `ELBO = −negative ELBO` (≤ 0, higher is better). Epoch means are sample-weighted,
+  so a partial last batch counts correctly. MNIST is grayscale, so BCE uses soft
+  targets and omits the continuous-Bernoulli normaliser: values are comparable
+  within this project, not with binarised-MNIST papers.
+- **Selection:** `best.pt` = lowest **validation** negative ELBO; early stopping
+  (`--patience`, `--min-delta`) is recorded in `config.json`. The test set is not
+  loaded during training; the artifact command uses it only to display reconstructions.
+- **Checkpoints:** `state_dict` + architecture config (loaded with
+  `weights_only=True`); no pickled models, nothing in Postgres.
+- **Reproducibility:** the seed fixes init, sampling noise and shuffling, so reruns
+  on the same device and torch build should match closely. This is **not**
+  bitwise-guaranteed, and CPU vs Apple MPS (`--device mps|auto`) will differ numerically.
+- **Outputs** (git-ignored `artifacts/mnist_vae/<run-name>/`): `best.pt`,
+  `config.json`, `metrics.json`/`metrics.csv` (per-epoch train/val recon, KL,
+  negative ELBO, ELBO, epoch seconds, total seconds), `elbo_curve.png`, and after
+  the artifact step `samples.png`, `reconstructions.png`, `artifacts_manifest.json`.
+
+All commands run from the repo root.
+
+**1. Smoke test (CPU, ≤2 epochs, tiny subsets; proves the pipeline runs, nothing else):**
+
+```bash
+.venv/bin/python -m api.train_mnist_vae --run-name smoke --smoke --device cpu \
+  --num-workers 0 --max-epochs 2 --train-subset 2000 --val-subset 500 --seed 42
+.venv/bin/python -m api.mnist_vae_artifacts --run-dir artifacts/mnist_vae/smoke
+```
+
+Smoke outputs live in `artifacts/mnist_vae/smoke/`, contain `SMOKE_NOT_FINAL.txt`,
+have `"smoke": true` in `config.json`, and carry a red *SMOKE TEST - NOT A TRAINED
+MODEL* banner on every image. They are **not** the final model.
+
+**2. Full training (all 55,000 / 5,000 images; CPU default, `--device mps` optional):**
+
+```bash
+.venv/bin/python -m api.train_mnist_vae --run-name full --device cpu \
+  --seed 42 --batch-size 128 --lr 1e-3 --max-epochs 100 --patience 10 --latent-dim 20
+```
+
+**3. Artifact generation (reloads `full/best.pt`; 64 seeded prior samples + 32 test
+original/reconstruction pairs from the posterior mean):**
+
+```bash
+.venv/bin/python -m api.mnist_vae_artifacts --run-dir artifacts/mnist_vae/full \
+  --seed 0 --n-samples 64 --n-recon 32
+```
+
+## MNIST DDPM (local training)
+
+Code: [api/mnist_ddpm.py](api/mnist_ddpm.py) (U-Net, schedule, loss, samplers, EMA,
+checkpoints), [api/train_mnist_ddpm.py](api/train_mnist_ddpm.py) (training CLI),
+[api/mnist_ddpm_artifacts.py](api/mnist_ddpm_artifacts.py) (galleries and denoising
+trajectory). Pure torch; no FastAPI or Supabase. Reuses the seeded loaders in
+`api/mnist_data.py` (images are rescaled from [0,1] to [-1,1] inside the DDPM code).
+
+- **Model:** small eps-prediction U-Net, resolutions 28→14→7, channels 32/64/128
+  (`--base-channels`), residual blocks with sinusoidal timestep embedding, and one
+  self-attention layer at the 7×7 bottleneck (`--attention` / `--no-attention`). The exact
+  parameter count is printed when training starts.
+- **Schedule:** linear β from 1e-4 to 0.02, **T = 1000**; stored in every checkpoint's
+  config. Timesteps are 0-indexed (`t = 0..T-1` uses `alpha_bar[t]`).
+- **Objective:** `x_t = √ᾱ_t x_0 + √(1-ᾱ_t) ε`; loss = mean over pixels of `(ε − ε_θ(x_t, t))²`,
+  averaged over examples, `t` uniform. (The "simple" loss of Ho et al.; the derivation from
+  the ELBO belongs in the write-up.)
+- **Weights:** training updates the raw U-Net and an EMA copy (`--ema-decay`, with
+  warm-up). Each epoch reports validation loss for **both** raw and EMA weights on the
+  same fixed (timestep, noise) draws, using a private generator (`--val-seed`) that
+  never touches the global or training RNG. **`best.pt` is selected on EMA validation
+  loss** (`--select-on raw` to change) and stores both weight sets; **sampling uses the
+  EMA weights** by default. The test set is not loaded during training.
+- **Checkpoints:** `best.pt` and a resumable `latest.pt` (optimizer, EMA state, epoch,
+  history, early-stopping counters, RNG states), both `weights_only`-loadable `state_dict`s +
+  config. An existing run directory is never overwritten: use `--resume` or a new `--run-name`.
+  On `--resume`, the architecture/schedule come from the checkpoint.
+- **Samplers** (one code path, `--sampler`):
+  - `ddpm`: ancestral sampling over all T steps with posterior variance β̃_t.
+  - `ddim --steps S --eta η`: a uniform subsequence of the *trained* timesteps
+    (`round(linspace(T-1, 0, S))`). Each transition uses the trained ᾱ at the two visited
+    timesteps, and the last one goes to ᾱ=1 (clean x_0). It does **not** reuse the adjacent-step
+    DDPM formula across skipped steps. With all T steps and η=1 it reduces exactly to
+    the DDPM posterior step (unit-tested, including the final step).
+  - Predicted x_0 is clamped to [-1, 1] by default (`--no-clip-x0` to disable); ε is
+    recomputed from the clamped x_0 so the update stays self-consistent.
+  - Saved metadata records sampler name, steps, η, timestep list and selection rule,
+    clipping, seed and weights. A reduced-step run with η=1 is labelled `ddim`, never `ddpm`.
+  - **No claim is made that fewer-step samples match full-step quality; that must be
+    measured** (inspect galleries side by side; FID/IS is a later task).
+- **Outputs** (git-ignored `artifacts/mnist_ddpm/<run-name>/`): `best.pt`, `latest.pt`,
+  `config.json`, `metrics.json`/`metrics.csv` (per-epoch train / val-raw / val-EMA loss, epoch
+  seconds, total seconds), `loss_curve.png`; from the artifact step,
+  `samples_<ckpt>-ep<N>_<sampler>_<steps>steps_eta<η>_seed<s>_<weights>.png` (≥32 seeded samples),
+  `trajectory_<…>.png` (rows alternate x_t and predicted x_0 across timesteps) and
+  `manifest_<…>.json`.
+- **Reproducibility:** the seed fixes init, timestep/noise draws and shuffling, so
+  same-device, same-torch-build reruns should match closely, but not bitwise. CPU and Apple
+  MPS (`--device mps|auto`) differ numerically.
+- **Stopping is configurable, and the loss alone does not prove convergence.** Early
+  stopping (`--patience`, `--min-delta`, `--select-on`, `--max-epochs`) watches validation
+  noise-prediction MSE, which flattens within the first few epochs and then barely moves while
+  sample quality keeps changing. `--patience` therefore defaults to **0 (off)**, and a flat
+  or non-improving loss is not evidence of good samples, nor does an early stop show the model is
+  done. `--lr 2e-4` and `--max-epochs 100` are **provisional settings**, not evidence
+  of convergence. During a long run, inspect intermediate galleries from the
+  resumable checkpoint (on a different run directory copy, or briefly between epochs, since
+  sampling competes for the same CPU/GPU):
+
+  ```bash
+  .venv/bin/python -m api.mnist_ddpm_artifacts --run-dir artifacts/mnist_ddpm/full \
+    --checkpoint latest --sampler ddim --steps 50 --eta 0 --n-samples 32
+  ```
+
+  Compare galleries across checkpoints (digit-like strokes, diversity, no collapse or
+  noise speckle), then decide whether to stop, extend with `--resume`, or change settings.
+  Checkpoint selection never uses the official test set.
+- **Runtime is unmeasured.** Time one epoch on your machine (CPU vs MPS) before choosing a
+  device and epoch budget for the full run.
+
+All commands run from the repo root.
+
+**1. Smoke test (CPU, ≤2 epochs, tiny subsets; proves the pipeline runs, nothing else):**
+
+```bash
+.venv/bin/python -m api.train_mnist_ddpm --run-name smoke --smoke --device cpu \
+  --num-workers 0 --max-epochs 2 --train-subset 2000 --val-subset 500 --seed 42
+.venv/bin/python -m api.mnist_ddpm_artifacts --run-dir artifacts/mnist_ddpm/smoke \
+  --sampler ddim --steps 20 --eta 0 --n-samples 32
+```
+
+Smoke outputs live in `artifacts/mnist_ddpm/smoke/`, contain `SMOKE_NOT_FINAL.txt`, have
+`"smoke": true` in `config.json`, and carry a red *SMOKE TEST - NOT A TRAINED MODEL* banner
+on every image. They are **not** the final model.
+
+**2. One-epoch benchmark (full data; use to choose CPU vs MPS and an epoch budget):**
+
+```bash
+.venv/bin/python -m api.train_mnist_ddpm --run-name bench_cpu --device cpu --max-epochs 1
+.venv/bin/python -m api.train_mnist_ddpm --run-name bench_mps --device mps --max-epochs 1
+```
+
+**3. Full training (resumable; adjust `--max-epochs` after benchmarking):**
+
+```bash
+.venv/bin/python -m api.train_mnist_ddpm --run-name full --device cpu \
+  --seed 42 --batch-size 128 --lr 2e-4 --max-epochs 100 --ema-decay 0.999
+# continue an interrupted or extended run:
+.venv/bin/python -m api.train_mnist_ddpm --run-name full --resume --max-epochs 150
+```
+
+**4. Artifact generation (reloads `full/best.pt`, EMA weights):**
+
+```bash
+.venv/bin/python -m api.mnist_ddpm_artifacts --run-dir artifacts/mnist_ddpm/full \
+  --sampler ddpm --seed 0 --n-samples 64                     # all 1000 steps (slow on CPU)
+.venv/bin/python -m api.mnist_ddpm_artifacts --run-dir artifacts/mnist_ddpm/full \
+  --sampler ddim --steps 50 --eta 0 --seed 0 --n-samples 64  # reduced-step, same seed
+```
+
+## Provenance and audit logging (GenStudio)
+
+Code: [api/provenance.py](api/provenance.py) (manifest, signing, verification),
+[api/signing_keys.py](api/signing_keys.py), [api/thumbnails.py](api/thumbnails.py),
+[api/sample_log.py](api/sample_log.py) and
+[003_log_sample_rpc.sql](db/migrations/003_log_sample_rpc.sql). The sampling
+endpoints (see [Serving the MNIST models](#serving-the-mnist-models-genstudio)) use these.
+
+This is a **custom, C2PA-style manifest, not a C2PA implementation**: nothing is
+embedded in the image, there is no certificate chain or trusted timestamp, and
+C2PA tools cannot read it.
+
+### What is signed
+
+An Ed25519 signature covers every payload field: `sample_id`, `run_id`, model
+family, checkpoint SHA-256, dataset id, seed, the full generation settings,
+UTC `created_at`, the image hash and hashing convention, the thumbnail hash,
+`key_id` and the algorithm.
+
+- **Image hash:** lowercase hex SHA-256 of the exact PNG file bytes returned to the
+  caller, taken before base64 encoding. Re-saving the same pixels changes it.
+- **Diffusion settings:** sampler (`ddim` or `ddpm_ancestral`), steps, eta, the
+  timestep-selection rule and the timestep list, clipping, raw/EMA weights, noise
+  source, batch size and index, device and torch version.
+- **Canonical bytes:** sorted-key, whitespace-free ASCII JSON, prefixed with
+  `genstudio-provenance-v1\n`. Floats and nulls are rejected; `eta` and latent `z`
+  are strings, so Postgres `jsonb` number formatting cannot change the signed bytes.
+
+### What it does and does not prove
+
+| A successful check shows | It does **not** show |
+|---|---|
+| Someone holding the private key for the trusted public key signed exactly this payload | That the claims are true. The API signs what it was told; a compromised server or leaked key can sign anything |
+| The payload is unchanged since signing | That the named checkpoint really produced the image. Nothing re-runs the model |
+| With the PNG supplied, these are the exact bytes the manifest describes | Anything about a screenshot, crop or re-encode. A hash mismatch does not mean "not AI-generated" |
+| The stored columns and thumbnail agree with the signed payload | *When* it was signed: `created_at` is the server's own clock |
+| | That no records are missing. The service-role key can delete rows, and deleting a run cascades to its samples |
+| | Who requested the image, or that an image without a manifest is real |
+
+**Why a trusted public key is required:** anyone can generate a key pair and sign a
+false manifest that verifies against its own key. The verifier therefore takes the
+public key from the caller and never from the envelope; `key_id` (the SHA-256 of
+the public key) only says which trusted key to use. Get that key from somewhere
+other than the database that holds the manifests.
+
+The database does not verify signatures. Migration 003 only checks that the row
+agrees with the payload, so readers must verify:
+
+```python
+audit = get_sample_audit(sample_id)
+verify_sample_audit(audit, load_public_key("keys/provenance_ed25519_public.pem"), png_bytes)
+```
+
+### Data persisted / not persisted
+
+Persisted: hashes, seed, settings (including any caller-supplied latent `z`), the
+signed manifest, and a preview of at most 14x14 pixels whose base64 text is at most
+4096 bytes. Not persisted: full PNG files, private keys, uploaded reconstruction
+inputs (only their SHA-256). A 28x28 MNIST output is therefore stored downsampled; the digit is often
+still recognisable, so this is not anonymisation. The manifest signs the hash of
+the full returned PNG and the hash of the preview separately, and only the full PNG
+passes image verification. The 14x14 limit is enforced by the Python code; the
+database checks only the base64 size. Both audit tables are **publicly readable**.
+Log generated samples only, never reconstructions of uploads.
+
+### Signing keys
+
+Generate once, by hand. The command refuses to overwrite and prints only paths and
+the public `key_id`:
+
+```bash
+.venv/bin/python -m api.signing_keys generate
+```
+
+Then add to `.env`: `PROVENANCE_PRIVATE_KEY_FILE=keys/provenance_ed25519_private.pem`.
+`keys/` and `*.pem` are git-ignored. To publish the public key, paste its PEM text
+into the project documentation.
+
+**On Render (later):** in the service's Environment settings, either add a secret
+`PROVENANCE_PRIVATE_KEY` containing the whole PEM, or add the PEM as a Secret File
+and set `PROVENANCE_PRIVATE_KEY_FILE=/etc/secrets/<filename>`. Set exactly one.
+The API never generates or rotates keys; without one, signing raises an error and
+nothing unsigned is produced. To rotate, move the old files aside, generate again,
+and keep every old **public** key so earlier manifests can still be verified.
+
+### Logging and retries
+
+`prepare_sample(...)` signs a record; `log_sample(record)` inserts the sample and
+manifest in one transaction. If it raises, treat the generation as failed. Retry
+with the **same record**: an identical retry succeeds, different content under the
+same `sample_id` is rejected, and the original is never overwritten. `run_id` must
+be a `runs` row whose `model_family` matches the manifest.
+
+### Migration order and manual verification
+
+1. Apply the migrations in the [migration order](#migration-order). This check
+   needs 001-004.
+2. Add `SUPABASE_ANON_KEY` to `.env` next to the URL and service-role key.
+3. Run the opt-in check, **that file only**. It writes one temporary run and a few
+   samples signed with a throwaway key, then deletes them:
+
+   ```bash
+   GENSTUDIO_LIVE_AUDIT_CHECK=1 .venv/bin/python -m pytest tests/test_live_audit.py -v
+   ```
+
+   It covers logging, retrieval by `sample_id`, signature and image-hash
+   verification, retries, denied anonymous writes and RPC execution, and rollback.
+4. Confirm in the Table Editor that no row with
+   `hyperparameters.purpose = "temporary live audit check"` remains in `runs`.
+
+### Verification results
+
+| Check | What it exercises | Result |
+|---|---|---|
+| Live audit check (`tests/test_live_audit.py`), run by hand on the team Supabase project, recorded 2026-12-12 | Real Supabase REST API and Postgres | **4 passed, 1 warning** |
+| Offline suite (plain `pytest`) | Python code with a mocked database; **not** the SQL | 205 passed, 6 skipped |
+
+The live check passed only after the `runs` grants now in
+`004_runs_service_role_grants.sql` were applied by hand. It has not been run
+against a fresh project built from the four migration files.
+
+**Testing the SQL on a local Postgres:** the migrations need Supabase's roles
+prepared first. 001 and 002 create policies `to anon`, so they fail if that role
+does not exist. Before applying them, create `anon`, `authenticated` and
+`service_role` (the last with `bypassrls`), and grant all three usage on the
+`public` schema. To test the revocations meaningfully, also copy Supabase's default
+privileges, which grant new tables and functions to those roles.
+
+## Serving the MNIST models (GenStudio)
+
+Code: [api/genstudio.py](api/genstudio.py) (endpoints),
+[api/model_registry.py](api/model_registry.py) (loading),
+[api/sampling.py](api/sampling.py) (generation and preprocessing),
+[api/register_models.py](api/register_models.py) (registration).
+
+### Migration order
+
+Run in the Supabase SQL Editor, each once, in this order (all are safe to re-run):
+
+| # | File | Adds |
+|---|---|---|
+| 1 | `db/migrations/001_init.sql` | Template tables |
+| 2 | `db/migrations/002_genstudio.sql` | GenStudio run columns, `samples`, `provenance_manifests` |
+| 3 | `db/migrations/003_log_sample_rpc.sql` | Atomic sample + manifest insert |
+| 4 | `db/migrations/004_runs_service_role_grants.sql` | Backend privileges on `runs` |
+| 5 | `db/migrations/005_reconstruction_inputs.sql` | Upload-hash table; one run per checkpoint |
+
+Apply 005 before registering. It fails, changing nothing, if two runs already hold
+the same checkpoint.
+
+### Registration
+
+In `.env` set `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` and one of
+`PROVENANCE_PRIVATE_KEY_FILE` / `PROVENANCE_PRIVATE_KEY`
+([Signing keys](#signing-keys)). Then preview the rows (no database) and register:
+
+```bash
+.venv/bin/python -m api.register_models vae ddpm --dry-run
+.venv/bin/python -m api.register_models vae ddpm
+```
+
+It prints the four `GENSTUDIO_*` lines to add to `.env`. Other checkpoint
+locations: `--vae-checkpoint PATH`, `--ddpm-checkpoint PATH`.
+
+Registration reads each `best.pt` with the `config.json` and `metrics.json` beside
+it, and records the config (without local paths, since `runs` is publicly
+readable), training seconds, dataset identity and checkpoint SHA-256. FID and IS
+stay null. Running it again reuses the existing run. The dataset identity comes
+from the training configuration; the checkpoint itself does not prove it.
+
+Before serving, the API checks the run's family, dataset and checkpoint hash
+against the file. Models load on CPU on first use and stay cached; restart after
+replacing a file.
+
+### Local startup
+
+From the repository root:
+
+```bash
+.venv/bin/uvicorn api.main:app --port 8000
+curl localhost:8000/healthz   # liveness; loads no model
+curl localhost:8000/readyz    # loads both models; 503 names what is wrong
+```
+
+Interactive API documentation is at `http://localhost:8000/docs`.
+
+### Endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/sample_vae` | `batch_size`, `seed`; or `latents`; or `interpolate: {z_start, z_end, steps}` |
+| `POST` | `/sample_ddpm` | `batch_size`, `seed`, `sampler` (`ddim`, default 50 steps, eta 0; or `ddpm`, all 1000), `steps`, `eta`, `clip_x0`, `weights` (default `ema`) |
+| `POST` | `/reconstruct_vae?invert=false` | Raw PNG/JPEG body |
+| `GET` | `/samples?limit=&offset=` | Newest first, with run, manifest summary and thumbnail |
+| `GET` | `/provenance/{sample_id}` | Signed envelope; 404 if unknown |
+| `GET` | `/public-key` | Current public key and `key_id` |
+| `GET` | `/metrics` | Stored values; FID/IS say `not evaluated` until computed |
+| `GET` | `/readyz` | 200 only if the GenStudio tables are readable and the signing key and both models work; the server log names a failing table and error code. Write privileges are not checked |
+
+### Examples
+
+```bash
+# VAE: prior samples; then the same model on supplied latents (20 values each)
+curl -X POST localhost:8000/sample_vae -H 'content-type: application/json' \
+  -d '{"batch_size": 8, "seed": 0}'
+ZERO='[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]'
+ONE='[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]'
+curl -X POST localhost:8000/sample_vae -H 'content-type: application/json' \
+  -d "{\"interpolate\": {\"z_start\": $ZERO, \"z_end\": $ONE, \"steps\": 8}}"
+
+# DDIM (default, 50 steps) and full 1000-step DDPM
+curl -X POST localhost:8000/sample_ddpm -H 'content-type: application/json' \
+  -d '{"batch_size": 32, "seed": 0}'
+curl -X POST localhost:8000/sample_ddpm -H 'content-type: application/json' \
+  -d '{"batch_size": 2, "seed": 0, "sampler": "ddpm"}'
+
+# Reconstruction (raw bytes, not a form)
+curl -X POST localhost:8000/reconstruct_vae -H 'content-type: image/png' \
+  --data-binary @digit.png
+
+# Audit reads
+curl 'localhost:8000/samples?limit=10&offset=0'
+curl localhost:8000/provenance/<sample_id>
+curl localhost:8000/public-key
+curl localhost:8000/metrics
+```
+
+A sampling response (base64 shortened):
+
+```json
+{"model_family": "ddpm", "run_id": 1, "checkpoint_sha256": "...", "key_id": "ed25519:...",
+ "settings": {"sampler": "ddim", "steps": 50, "eta": 0.0, "weights": "ema", "clip_x0": true,
+              "seed_rule": "image i uses seed + i"},
+ "samples": [{"sample_id": "...", "index": 0, "seed": 0, "image_png": "iVBOR...",
+              "sha256": "...", "provenance_url": "/provenance/...", "z": null}]}
+```
+
+### Errors
+
+Errors are `{"detail": {"code": ..., "message": ...}}`, without credentials, URLs,
+paths or stack traces. Request validation errors are instead FastAPI's
+`{"detail": [{"type", "loc", "msg"}]}`.
+
+| Status | `code` | Meaning and what to do |
+|---|---|---|
+| 403 | `legacy_writes_disabled` | Template `/datasets` or `/train` is off ([see below](#legacy-template-endpoints)) |
+| 404 | `sample_not_found` | No such `sample_id` |
+| 413 | `upload_too_large` | Upload over 1 MiB |
+| 415 | `unsupported_media_type` | Send `image/png` or `image/jpeg` |
+| 422 | (validation list) | Field missing, unknown or out of range |
+| 422 | `batch_too_large`, `step_budget_exceeded` | Ask for less per request |
+| 422 | `invalid_sampler_settings`, `wrong_latent_dim` | Fix the setting named in the message |
+| 422 | `invalid_image` | Unreadable, animated or wrongly sized image |
+| 429 | `busy` | Another generation is running; honour `Retry-After` |
+| 500 | `signing_failed`, `audit_integrity_error` | Server-side fault; check the logs |
+| 503 | `model_not_configured`, `checkpoint_unavailable` | Check the `GENSTUDIO_*` values and files |
+| 503 | `model_verification_failed` | Run row and checkpoint disagree; register the right file |
+| 503 | `signing_unavailable` | Set exactly one signing-key variable |
+| 503 | `database_unavailable` | Supabase unreachable or refusing; retry |
+| 503 | `audit_logging_failed` | See **Failures** below before retrying |
+
+**Seeds.** Image `i` of a request uses seed `seed + i` and is computed on its own.
+The manifest records that seed with `batch_size=1`, so requesting the same settings
+with `batch_size=1` and that seed gives the same PNG bytes on the same machine,
+torch build and thread count. This is not promised across machines. Seeds are
+32-bit. A supplied latent has no seed (recorded as 0); the signed `z` reproduces it.
+
+**Limits.** At most 64 images per request; DDPM `batch_size x steps` at most 4000
+(so four full 1000-step images); one generation at a time per process, otherwise
+429 with `Retry-After`. All configurable (`.env.example`). Run one server worker,
+or the limit applies per worker.
+
+**Failures.** Images are returned only after every sample and manifest is logged.
+A batch is **not** atomic: each sample is its own transaction. On
+`audit_logging_failed`, `committed_sample_ids` stay stored (their images were not
+returned, but their settings reproduce them), `unconfirmed_sample_id` may or may
+not be stored, and a retry of the request creates new ids.
+
+**Uploads and reconstructions.** Up to 1 MiB and 8-1024 pixels per side. MNIST's
+convention is assumed: a light digit on a dark background (`invert=true`
+otherwise). EXIF orientation, transparency onto the background, grayscale,
+optional inversion, black padding to a square, bilinear resize to 28x28; no
+cropping or digit centring. The posterior mean is decoded. The only thing stored
+is the SHA-256 of the uploaded bytes (not publicly readable). The reconstruction is
+derived from the upload, so it is returned and **not** stored, thumbnailed, signed
+or listed. The legacy `image_metadata` table is not used for uploads.
+
+**Keys.** `/public-key` tells you what the server says its key is, which is not the
+same as trusting it. Compare `key_id` with a copy obtained elsewhere. Only the
+current key is served.
+
+### Legacy template endpoints
+
+`/runs` and `/runs/{id}` return both row kinds, with extra fields and nulls where a
+kind has no value. `/healthz` and `/version` are unchanged.
+
+`POST /datasets` and `POST /train` are unauthenticated writes, so they are
+**disabled by default** (403). To use the template's Train tab **locally**:
+
+```bash
+GENSTUDIO_ENABLE_LEGACY_WRITES=true .venv/bin/uvicorn api.main:app --port 8000
+```
+
+Only `true` or `1` enables them. Never set it on a public deployment;
+`render.yaml` does not. This switch covers those two routes only: the template's
+`/reconstruct` still writes an `image_metadata` row, and the sampling and
+reconstruction routes write audit rows, all without authentication or a rate limit.
+
+### Tests
+
+```bash
+.venv/bin/python -m pytest -q     # tiny models, fake database, external network blocked
+```
+
+The **end-to-end check** is opt-in and has not been run. It uses the real
+checkpoints, registered runs, your signing key and real Supabase, and checks both
+samplers, the `/samples` joins, provenance retrieval, signatures and image and
+thumbnail hashes, trusting `keys/provenance_ed25519_public.pem` (or
+`GENSTUDIO_TRUSTED_PUBLIC_KEY_FILE`) rather than what the server reports. It
+leaves **4 samples and manifests** in the project. It does not cover
+reconstruction, full 1000-step DDPM or a deployed server. After migrations and
+registration:
+
+```bash
+GENSTUDIO_LIVE_E2E=1 .venv/bin/python -m pytest tests/test_live_e2e.py -v -s
+```
+
+The template round-trip test also writes to Supabase and now needs
+`GENSTUDIO_LIVE_ROUNDTRIP=1`.
+
+**Not done yet.** FID/IS computation; getting the git-ignored checkpoints onto
+Render; checking memory and speed on the Render free tier.
+
 ## API endpoints
+
+The synthetic-shape template endpoints (MNIST ones are listed above):
+
 
 | Method | Path | Purpose |
 |--------|------|---------|

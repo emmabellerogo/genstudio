@@ -23,3 +23,7 @@ checkpoints/
 *.pth
 *.ckpt
 *.safetensors
+
+# Signing keys -- never commit private material
+keys/
+*.pem

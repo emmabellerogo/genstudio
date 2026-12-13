@@ -1,23 +1,28 @@
 """Supabase round-trip test.
 
 Inserts a fixture dataset, trains against it, and confirms a run row was written.
-Skipped automatically unless real Supabase credentials are present, so the suite
-still passes offline. Run it against a real (throwaway) project with:
+Opt-in: it WRITES permanent rows, so having credentials is not enough. Run it
+against a real (throwaway) project with:
 
-    SUPABASE_URL=... SUPABASE_SERVICE_KEY=... pytest tests/test_supabase_roundtrip.py
+    GENSTUDIO_LIVE_ROUNDTRIP=1 SUPABASE_URL=... SUPABASE_SERVICE_KEY=... \
+        pytest tests/test_supabase_roundtrip.py
 """
 from __future__ import annotations
+
+import os
 
 import pytest
 
 from tests.conftest import has_supabase_creds
 
 pytestmark = pytest.mark.skipif(
-    not has_supabase_creds(), reason="No live Supabase credentials in environment."
+    os.environ.get("GENSTUDIO_LIVE_ROUNDTRIP") != "1" or not has_supabase_creds(),
+    reason="Opt-in: set GENSTUDIO_LIVE_ROUNDTRIP=1 with Supabase credentials (writes to it).",
 )
 
 
-def test_dataset_train_run_roundtrip():
+def test_dataset_train_run_roundtrip(monkeypatch):
+    monkeypatch.setenv("GENSTUDIO_ENABLE_LEGACY_WRITES", "true")
     from fastapi.testclient import TestClient
 
     from api.main import app

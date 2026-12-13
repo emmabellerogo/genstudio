@@ -161,8 +161,9 @@ create policy "anon can read provenance manifests"
 
 -- Privileges. Do not rely on Supabase's default table privileges: explicitly
 -- grant anon SELECT only, and revoke write privileges from anon/authenticated so
--- a future mistaken policy cannot open writes. RLS stays enabled above. Guarded
--- so the file also loads on plain Postgres where these roles do not exist.
+-- a future mistaken policy cannot open writes. RLS stays enabled above. This
+-- block skips missing roles, but the file as a whole still needs `anon`: the
+-- policies above (and in 001) name it, so plain Postgres must create it first.
 do $$
 declare r text;
 begin

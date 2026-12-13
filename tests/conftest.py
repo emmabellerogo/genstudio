@@ -7,8 +7,50 @@ unless real credentials are present, so `pytest` stays green in CI/offline.
 from __future__ import annotations
 
 import os
+import socket
 
 import pytest
+
+# A test module listed here may reach the network, and only when its flag is "1".
+LIVE_FLAGS = {
+    "test_live_audit": "GENSTUDIO_LIVE_AUDIT_CHECK",
+    "test_live_e2e": "GENSTUDIO_LIVE_E2E",
+    "test_supabase_roundtrip": "GENSTUDIO_LIVE_ROUNDTRIP",
+}
+_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+@pytest.fixture(autouse=True)
+def no_external_network(request, monkeypatch):
+    """Ordinary tests cannot connect anywhere but this machine, whatever .env holds."""
+    flag = LIVE_FLAGS.get(request.module.__name__.rsplit(".", 1)[-1])
+    if flag and os.environ.get(flag) == "1":
+        return
+    monkeypatch.delenv("GENSTUDIO_ENABLE_LEGACY_WRITES", raising=False)
+
+    def guard(host):
+        if isinstance(host, bytes):
+            host = host.decode()
+        if host is not None and host not in _LOOPBACK:
+            raise RuntimeError("external network access is blocked in ordinary tests")
+
+    real_lookup, real_connect, real_connect_ex = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
+
+    def lookup(host, *args, **kwargs):
+        guard(host)
+        return real_lookup(host, *args, **kwargs)
+
+    def checked(real):
+        def connect(sock, address):
+            if sock.family in (socket.AF_INET, socket.AF_INET6):
+                guard(address[0])
+            return real(sock, address)
+
+        return connect
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket.socket, "connect", checked(real_connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", checked(real_connect_ex))
 
 
 @pytest.fixture
@@ -17,6 +59,9 @@ def client(monkeypatch):
     from fastapi.testclient import TestClient
 
     from api import db
+
+    # The template tests exercise /datasets and /train, which are off by default.
+    monkeypatch.setenv("GENSTUDIO_ENABLE_LEGACY_WRITES", "true")
 
     store = {
         "datasets": {},

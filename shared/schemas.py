@@ -9,9 +9,9 @@ the base template; the fields swap classification metrics for VAE metrics
 from __future__ import annotations
 
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ---------------------------------------------------------------------------
@@ -56,17 +56,33 @@ class VAEMetrics(BaseModel):
 
 
 class Run(BaseModel):
-    """A training-run row as stored in Supabase (metrics only)."""
+    """A training-run row as stored in Supabase (metrics only).
+
+    Two kinds share the table. Legacy template rows fill the first group and have
+    ``model_family = None``; GenStudio MNIST rows fill the second.
+    """
+
+    model_config = ConfigDict(protected_namespaces=())
 
     id: int
-    dataset_id: int
-    lr: float
-    batch_size: int
-    epochs: int
-    recon_loss: float
-    kl: float
-    elbo: float
+    dataset_id: Optional[int] = None
+    lr: Optional[float] = None
+    batch_size: Optional[int] = None
+    epochs: Optional[int] = None
+    recon_loss: Optional[float] = None
+    kl: Optional[float] = None
+    elbo: Optional[float] = None
     created_at: datetime
+
+    model_family: Optional[str] = None
+    hyperparameters: Optional[Dict[str, Any]] = None
+    training_duration: Optional[float] = None
+    fid: Optional[float] = None
+    is_score: Optional[float] = None
+    fid_ci_low: Optional[float] = None
+    fid_ci_high: Optional[float] = None
+    is_ci_low: Optional[float] = None
+    is_ci_high: Optional[float] = None
 
 
 class TrainResponse(BaseModel):

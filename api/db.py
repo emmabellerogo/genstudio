@@ -16,7 +16,9 @@ Environment variables (set locally in a .env, and in the Render dashboard):
 """
 from __future__ import annotations
 
+import logging
 import os
+import re
 from pathlib import Path
 from typing import List, Optional
 
@@ -30,7 +32,11 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
 
 _client: Optional[Client] = None
 
-_RUN_COLS = "id,dataset_id,lr,batch_size,epochs,recon_loss,kl,elbo,created_at"
+_RUN_COLS = (
+    "id,dataset_id,lr,batch_size,epochs,recon_loss,kl,elbo,created_at,"
+    "model_family,hyperparameters,training_duration,"
+    "fid,is_score,fid_ci_low,fid_ci_high,is_ci_low,is_ci_high"
+)
 
 
 def get_client() -> Client:
@@ -43,12 +49,40 @@ def get_client() -> Client:
     return _client
 
 
-def ping() -> bool:
+# What the GenStudio endpoints read, as (table, a column of it). The template's
+# `datasets` table is not among them: GenStudio never uses it.
+GENSTUDIO_TABLES = (
+    ("runs", "id"),
+    ("samples", "id"),
+    ("provenance_manifests", "sample_id"),
+    ("reconstruction_inputs", "id"),
+)
+
+
+def _readable(table: str, column: str) -> bool:
+    """One-row SELECT. A failure is logged by table, error type and code only:
+    messages and request details can carry URLs or keys."""
     try:
-        get_client().table("datasets").select("id").limit(1).execute()
+        get_client().table(table).select(column).limit(1).execute()
         return True
-    except Exception:
+    except Exception as exc:
+        code = str(getattr(exc, "code", "") or "")
+        logging.getLogger("genstudio").warning(
+            "database check failed: table=%s error=%s code=%s",
+            table, type(exc).__name__, code if re.fullmatch(r"[A-Z0-9]{1,10}", code) else "none",
+        )
         return False
+
+
+def ping() -> bool:
+    """Connectivity for /healthz (informational: liveness does not depend on it)."""
+    return _readable("runs", "id")
+
+
+def genstudio_tables_readable() -> bool:
+    """For /readyz. Checks every table, so the log names all that fail. It does not
+    prove INSERT or function EXECUTE privileges: that would take a write."""
+    return all([_readable(table, column) for table, column in GENSTUDIO_TABLES])
 
 
 # ---------------------------------------------------------------------------
@@ -177,3 +211,81 @@ def insert_image_metadata(
         .execute()
     )
     return resp.data[0]
+
+
+# ---------------------------------------------------------------------------
+# GenStudio: registered MNIST runs, sample listing, upload hashes
+# ---------------------------------------------------------------------------
+def find_runs_by_checkpoint(model_family: str, checkpoint_sha256: str) -> List[dict]:
+    resp = (
+        get_client()
+        .table("runs")
+        .select(_RUN_COLS)
+        .eq("model_family", model_family)
+        .eq("hyperparameters->>checkpoint_sha256", checkpoint_sha256)
+        .order("id")
+        .execute()
+    )
+    return resp.data
+
+
+def insert_model_run(model_family: str, hyperparameters: dict, training_duration: float) -> dict:
+    """One GenStudio run row. FID/IS are left null until they are evaluated."""
+    resp = (
+        get_client()
+        .table("runs")
+        .insert(
+            {
+                "model_family": model_family,
+                "hyperparameters": hyperparameters,
+                "training_duration": training_duration,
+            }
+        )
+        .execute()
+    )
+    return resp.data[0]
+
+
+def model_runs(limit: int = 50) -> List[dict]:
+    """GenStudio runs only (legacy template rows have a null model_family)."""
+    resp = (
+        get_client()
+        .table("runs")
+        .select(_RUN_COLS)
+        .in_("model_family", ["vae", "ddpm"])
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return resp.data
+
+
+def list_samples(limit: int, offset: int) -> tuple[List[dict], int]:
+    """A page of samples, newest first, with their run and manifest embedded."""
+    query = (
+        get_client()
+        .table("samples")
+        .select(
+            "id,run_id,sample_hash,generation_seed,denoising_steps_or_latent_summary,"
+            "thumbnail_b64,created_at,"
+            "runs(model_family,training_duration,fid,is_score),"
+            "provenance_manifests(signed_manifest_json,signature_alg,signed_at)",
+            count="exact",
+        )
+        .order("created_at", desc=True)
+        .order("id")
+        .range(offset, offset + limit - 1)
+    )
+    try:
+        resp = query.execute()
+    except Exception as exc:
+        if getattr(exc, "code", None) != "PGRST103":  # offset past the last row
+            raise
+        total = get_client().table("samples").select("id", count="exact").limit(1).execute().count
+        return [], total
+    return resp.data, resp.count
+
+
+def insert_reconstruction_input(input_sha256: str) -> None:
+    """Migration 005: the upload's hash is the only thing stored about it."""
+    get_client().table("reconstruction_inputs").insert({"input_sha256": input_sha256}).execute()

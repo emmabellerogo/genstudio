@@ -17,10 +17,10 @@ import os
 import subprocess
 
 import torch
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from api import db
+from api import db, genstudio
 from api.training import (
     generate as vae_generate,
     interpolate as vae_interpolate,
@@ -63,6 +63,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# MNIST VAE/DDPM sampling, provenance and audit endpoints.
+genstudio.install(app)
+
 
 def _git_sha() -> str:
     if os.environ.get("RENDER_GIT_COMMIT"):
@@ -97,10 +100,28 @@ def _sample(seed: int, true_class: int | None):
     return generate_one(img_size=IMG_SIZE, noise=0.1, seed=seed, kind=kind)
 
 
+LEGACY_WRITES_ENV = "GENSTUDIO_ENABLE_LEGACY_WRITES"
+
+
+def require_legacy_writes() -> None:
+    """The template's unauthenticated /datasets and /train are OFF unless enabled."""
+    if os.environ.get(LEGACY_WRITES_ENV, "").strip().lower() not in ("1", "true"):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "legacy_writes_disabled",
+                "message": f"this endpoint is disabled; for local template use set {LEGACY_WRITES_ENV}=true",
+            },
+        )
+
+
 # ---------------------------------------------------------------------------
 # datasets
 # ---------------------------------------------------------------------------
-@app.post("/datasets", response_model=Dataset, tags=["datasets"])
+@app.post(
+    "/datasets", response_model=Dataset, tags=["datasets"],
+    dependencies=[Depends(require_legacy_writes)],
+)
 def create_dataset(req: DatasetCreate) -> Dataset:
     """Register a synthetic image dataset (parameters only; pixels come from seed)."""
     row = db.insert_dataset(
@@ -117,7 +138,10 @@ def create_dataset(req: DatasetCreate) -> Dataset:
 # ---------------------------------------------------------------------------
 # training
 # ---------------------------------------------------------------------------
-@app.post("/train", response_model=TrainResponse, tags=["training"])
+@app.post(
+    "/train", response_model=TrainResponse, tags=["training"],
+    dependencies=[Depends(require_legacy_writes)],
+)
 def train(req: TrainRequest) -> TrainResponse:
     """Read dataset params from Supabase, train the VAE, persist run + artifact."""
     dataset = db.get_dataset(req.dataset_id)
@@ -149,13 +173,13 @@ def get_run(run_id: int) -> Run:
     row = db.get_run(run_id)
     if row is None:
         raise HTTPException(status_code=404, detail="run_id not found")
-    return Run(**{k: row[k] for k in Run.model_fields})
+    return Run(**{k: row.get(k) for k in Run.model_fields})
 
 
 @app.get("/runs", response_model=list[Run], tags=["training"])
 def list_runs() -> list[Run]:
     rows = db.latest_runs(limit=50)
-    return [Run(**{k: r[k] for k in Run.model_fields}) for r in rows]
+    return [Run(**{k: r.get(k) for k in Run.model_fields}) for r in rows]
 
 
 # ---------------------------------------------------------------------------
