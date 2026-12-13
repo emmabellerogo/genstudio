@@ -1,0 +1,43 @@
+name: Full model evaluation (manual)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regenerate-and-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OPENBLAS_NUM_THREADS: "4"
+      OMP_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r api/requirements.txt
+      - run: sha256sum -c models/SHA256SUMS
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data/MNIST
+            artifacts/inception
+          key: full-evaluation-mnist-inception-6726825d
+      - run: python -m api.mnist_data
+      - run: python -m api.evaluate download-weights
+      - name: Regenerate and evaluate 10000 samples per model on CPU
+        run: >-
+          python -m api.evaluate run vae ddpm
+          --vae-checkpoint models/vae/best.pt --ddpm-checkpoint models/ddpm/best.pt
+          --device cpu --generation-device cpu --bootstrap 0 --fid-bootstrap 0
+          --max-seconds 9600
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regenerated-model-evaluation
+          path: |
+            artifacts/evaluations/*/result_*.json
+            artifacts/evaluations/*/reference_indices.json
+          if-no-files-found: warn

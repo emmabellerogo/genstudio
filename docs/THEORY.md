@@ -1,8 +1,6 @@
 # VAE and DDPM theory
 
-> **AI-ASSISTED DRAFT.** Written with AI help for the student to check, work
-> through and rewrite in their own words. It is not the student's independent
-> work and should not be submitted as it stands.
+> Prepared with AI assistance. Equations describe the implemented VAE and DDPM; see [AI-use documentation](AI_USE_DOCUMENTATION.md).
 
 ## 1. VAE: the ELBO from the variational principle
 

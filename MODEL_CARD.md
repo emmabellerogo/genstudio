@@ -3,7 +3,7 @@
 GenStudio serves two unconditional generators of 28x28 grayscale handwritten
 digits and records a signed provenance manifest for each served sample. Data:
 [dataset card](docs/DATASET_CARD.md). Harms and governance:
-[ethics draft](docs/ETHICS_DRAFT.md). Protocols and commands:
+[ethics discussion](docs/ETHICS.md). Protocols and commands:
 [README](README.md).
 
 Both are trained from scratch in PyTorch 2.4.1 on the same 55,000/5,000
@@ -34,8 +34,7 @@ either model for a particular digit.
 | DDPM, epoch 50 | Noise MSE, EMA weights | 0.02157 |
 | | Noise MSE, raw weights | 0.02221 |
 
-Sources: `artifacts/mnist_{vae,ddpm}/full/metrics.json` and `config.json`
-(git-ignored, so not in a fresh clone). The two objectives are different
+Sources: local `artifacts/mnist_{vae,ddpm}/full/metrics.json` and `config.json`. [VAE ELBO curve](docs/assets/vae_elbo_curve.png) and [DDPM loss curve](docs/assets/ddpm_loss_curve.png) are included for a fresh clone. The two objectives are different
 quantities and **cannot be compared with each other**. The VAE values use soft
 grayscale targets, so they are not comparable with binarised-MNIST results.
 
@@ -50,7 +49,7 @@ indicator of sample quality.
 Galleries: `samples.png` (64 prior samples) and `reconstructions.png` (32 test
 pairs) for the VAE; a 32-sample DDIM grid and a denoising trajectory for the DDPM.
 
-Informal visual inspection of one seed (AI-assisted; the student should confirm):
+Informal visual inspection of the shared seeded galleries (AI-assisted, with Emma supplying the displayed images):
 both produce mostly recognisable digits. VAE output is softer and some samples
 are ambiguous between digits; reconstructions keep identity in most pairs but
 blur fine strokes. DDPM strokes are sharper, with some broken or non-digit
@@ -59,15 +58,12 @@ been done.
 
 ## Test-set evaluation
 
-| Metric | VAE | DDPM (50-step DDIM) |
+| Model | FID (95% interval), lower is better | Inception Score (95% interval) |
 |---|---|---|
-| FID (95% interval) | **PENDING** | **PENDING** |
-| Inception Score (95% interval) | **PENDING** | **PENDING** |
+| VAE (run 2) | 21.2520 [20.6870, 21.8170] | 2.1072 [2.0866, 2.1277] |
+| DDPM, 50-step DDIM, EMA (run 3) | 5.0869 [4.8134, 5.3604] | 2.0813 [2.0621, 2.1006] |
 
-Protocol: torch-fidelity, 10,000 generated against the 10,000 official test
-images ([api/evaluation.py](api/evaluation.py)). The full run has no results yet;
-64-image smoke runs are not results. The DDPM figures will describe DDIM
-sampling, not 1000-step DDPM.
+Measured with torch-fidelity using 10,000 generated and 10,000 official test images, fixed seeds, preprocessing and checkpoint hashes. Records are available for [VAE](docs/assets/evaluation_vae.json) and [DDPM](docs/assets/evaluation_ddpm.json). Emma persisted the results to runs 2 and 3. Intervals are point ± 1.96 × bootstrap standard deviation (200 FID, 1,000 IS resamples); they do not correct finite-sample bias or quantify training-seed variability. The DDPM values describe 50-step DDIM, not ancestral DDPM.
 
 Both metrics use an ImageNet-trained InceptionV3, far from 28x28 digits. IS is
 not digit accuracy and does not compare against MNIST. Both depend on sample
@@ -84,7 +80,7 @@ count, and neither detects memorisation.
 ## Limitations
 
 - MNIST only: small, centred, size-normalised digits.
-- Uploads for reconstruction are padded and resized but not cropped or centred
+- Uploads for reconstruction are converted to grayscale and resized but not cropped or centred
   like MNIST, so real photographs may reconstruct poorly.
 - A fixed seed reproduces PNG bytes only on the same machine, torch build and
   thread count.
@@ -122,7 +118,7 @@ latent, trained on synthetic geometric shapes
 
 - `POST /datasets` and `POST /train` are disabled unless
   `GENSTUDIO_ENABLE_LEGACY_WRITES` is set. Its other endpoints (`/generate`,
-  `/reconstruct`, `/interpolate`, `/latent_scatter`, `/classes`) are still routed.
+  `/reconstruct`, `/interpolate`, `/latent_scatter`) are also disabled by default; `/classes` remains read-only.
 - Its fitted model is stored in `run_artifacts` as base64-encoded **pickle**, and
   is unpickled when used. Anyone able to write that table could run code on the
   API server. The GenStudio checkpoints do not use this path; they are loaded with
@@ -132,4 +128,4 @@ latent, trained on synthetic geometric shapes
 
 ## Owner
 
-**[STUDENT TO COMPLETE: name and contact for this individual submission]**
+Emma Rogoveanu (sole student contributor). **Student to add a preferred contact if desired.** AI assistance is disclosed in [AI-use documentation](docs/AI_USE_DOCUMENTATION.md).

@@ -12,7 +12,8 @@ services:
     buildCommand: >-
       pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu &&
       pip install -r api/requirements.txt &&
-      sha256sum -c models/SHA256SUMS
+      sha256sum -c models/SHA256SUMS &&
+      python -m api.prepare_evaluation_assets --if-enabled
     startCommand: "uvicorn api.main:app --host 0.0.0.0 --port $PORT --workers 1"
     healthCheckPath: /livez
     envVars:
@@ -46,5 +47,20 @@ services:
         value: "2"
       - key: ALLOWED_ORIGINS
         value: "*"
-      # Evaluation endpoints and legacy write routes stay disabled: their flags
-      # are deliberately not set.
+      # Evaluator remains disabled until the operator explicitly enables it on
+      # a resource-appropriate instance and provides a private bearer token.
+      # These caps do not guarantee memory safety: Inception is still large.
+      - key: GENSTUDIO_EVAL_MAX_SAMPLES
+        value: "64"
+      - key: GENSTUDIO_EVAL_MAX_IS_BOOTSTRAP
+        value: "0"
+      - key: GENSTUDIO_EVAL_MAX_FID_BOOTSTRAP
+        value: "0"
+      - key: GENSTUDIO_EVAL_GENERATION_BATCH
+        value: "8"
+      - key: GENSTUDIO_EVAL_FEATURE_BATCH
+        value: "1"
+      - key: GENSTUDIO_EVAL_TIMEOUT_SECONDS
+        value: "1800"
+      # GENSTUDIO_ENABLE_EVALUATION / GENSTUDIO_EVAL_TOKEN and legacy write
+      # flags are deliberately not set. See docs/DEPLOYMENT.md.

@@ -1,0 +1,36 @@
+# Individual contribution evidence and project task list
+
+**Student:** Emma Rogoveanu, sole student contributor. This statement records actions documented in the project chat; it does not claim manual authorship of all code. Claude Code and Codex assistance is disclosed in [AI-use documentation](AI_USE_DOCUMENTATION.md).
+
+## Contribution summary
+
+- Created the separate GenStudio copy, initialized/published the repository, and performed Git commits/pushes.
+- Created the Python environment, installed dependencies, downloaded real MNIST and ran verification commands.
+- Created Supabase, applied schema migrations and targeted grants, configured ignored credentials and generated the persistent signing key.
+- Directed bounded AI coding tasks and reviewed reported results before continuing.
+- Ran full VAE CPU training and full DDPM MPS training, generated artifacts, and supplied galleries for review.
+- Ran actual Supabase audit and real-model end-to-end checks and supplied their results.
+- Registered both trained checkpoints and persisted the final evaluation records to runs 2 and 3.
+- Configured Render and Streamlit secrets/deployments, supplied readiness output, and exercised hosted sampling, interpolation, reconstruction, animation and audit verification.
+- Ran the targeted float-rounding regression checks and supplied green GitHub CI results.
+
+## Identified project tasks and ownership
+
+| Task | Emma's role / AI assistance | Status in available evidence |
+|---|---|---|
+| Requirement/rubric review | Emma directed; Codex/Claude analyzed | Completed review; current gaps in rubric checklist |
+| Repository/environment/cloud setup | Emma performed; AI guidance | Done |
+| MNIST pipeline | Claude implementation; Emma download/check | Done |
+| VAE model and training | Claude implementation; Emma full training and image review | Done; evidence published |
+| DDPM model and training | Claude implementation; Emma full training and image review | Done; convergence claim remains limited |
+| Schema and atomic logging | Claude implementation; Emma SQL and live checks; Codex reviews/fixes | Done for verified used paths |
+| Provenance and API | Claude implementation; Emma key/service setup and real checks | Done for demonstrated flows |
+| Evaluation/speed | Claude implementation/execution; Emma persistence; Codex review | Final results saved; CI reproduction work pending |
+| Streamlit UI | Claude implementation; Emma deployed checks; Codex targeted fixes | Hosted flows demonstrated; new edits need confirmation |
+| CI | Claude implementation; Emma push/results; Codex Target extension | Two existing green pushes; reproduction extension unverified |
+| Documentation/AI disclosure | Claude/Codex assistance; Emma responsible for submission | In progress |
+| Engineering/ethical/worldview report | AI-assisted evidence-based report in README; Emma responsible for the submitted work | Written; AI assistance disclosed |
+| Individual 3–5-minute video | Emma recording and explanation | Pending |
+| Final access/submission | Emma | Pending |
+
+No unperformed work, personal experience or independent authorship is implied by this statement. Git author metadata alone does not establish manual authorship of code.

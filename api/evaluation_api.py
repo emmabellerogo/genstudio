@@ -66,6 +66,38 @@ def _timeout_seconds() -> int:
     return int(value) if value.isdigit() and int(value) > 0 else DEFAULT_TIMEOUT_SECONDS
 
 
+def _limit(name: str, default: int, *, allow_zero: bool = False) -> int:
+    raw = os.environ.get(name, str(default)).strip()
+    if not raw.isdigit() or (not allow_zero and int(raw) == 0):
+        raise ApiError(503, "evaluation_config_invalid", f"invalid server setting: {name}")
+    return int(raw)
+
+
+def hosted_settings(req: EvaluationRequest) -> evaluation.Settings:
+    """Explicit operator limits, checked before acquiring a compute slot.
+
+    Small batches reduce peak activations but do not guarantee a RAM budget;
+    even a smoke job still loads the full Inception network.
+    """
+    caps = (
+        (req.n_samples, _limit("GENSTUDIO_EVAL_MAX_SAMPLES", 10000)),
+        (req.bootstrap, _limit("GENSTUDIO_EVAL_MAX_IS_BOOTSTRAP", 1000, allow_zero=True)),
+        (req.fid_bootstrap, _limit("GENSTUDIO_EVAL_MAX_FID_BOOTSTRAP", 0, allow_zero=True)),
+    )
+    if any(requested > maximum for requested, maximum in caps):
+        raise ApiError(422, "evaluation_resource_limit", "requested samples or bootstrap repetitions exceed server limits")
+    try:
+        return evaluation.Settings(
+            n_samples=req.n_samples, smoke=req.smoke, bootstrap=req.bootstrap, fid_bootstrap=req.fid_bootstrap,
+            generation_batch=_limit("GENSTUDIO_EVAL_GENERATION_BATCH", 8),
+            feature_batch=_limit("GENSTUDIO_EVAL_FEATURE_BATCH", 1),
+            generation_device=os.environ.get("GENSTUDIO_EVAL_DEVICE", "").strip() or "cpu",
+            feature_device=os.environ.get("GENSTUDIO_EVAL_DEVICE", "").strip() or "cpu",
+        )
+    except evaluation.EvaluationError as exc:
+        raise ApiError(422, "invalid_evaluation_settings", str(exc)) from None
+
+
 def _public(job: dict) -> dict:
     return {k: v for k, v in job.items() if k != "records"}
 
@@ -99,14 +131,7 @@ def _run(job: dict, settings: evaluation.Settings, families: list, slot) -> None
 def start_evaluation(req: EvaluationRequest) -> dict:
     """Start a job; poll ``GET /evaluations/{job_id}``. Nothing is written to the database."""
     families = list(dict.fromkeys(req.families))
-    try:
-        settings = evaluation.Settings(
-            n_samples=req.n_samples, smoke=req.smoke, bootstrap=req.bootstrap, fid_bootstrap=req.fid_bootstrap,
-            generation_device=os.environ.get("GENSTUDIO_EVAL_DEVICE", "").strip() or "cpu",
-            feature_device=os.environ.get("GENSTUDIO_EVAL_DEVICE", "").strip() or "cpu",
-        )
-    except evaluation.EvaluationError as exc:
-        raise ApiError(422, "invalid_evaluation_settings", str(exc)) from None
+    settings = hosted_settings(req)
     if not _active.acquire(blocking=False):
         raise ApiError(409, "evaluation_running", "an evaluation is already running")
     started = False

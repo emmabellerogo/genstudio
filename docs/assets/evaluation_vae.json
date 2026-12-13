@@ -1,0 +1,113 @@
+{
+  "schema": "genstudio.evaluation/1",
+  "evaluation_id": "bfcaa1c6-cca0-4d2c-933e-f46cd607a0d1",
+  "created_at": "2026-12-13T20:07:48+00:00",
+  "smoke": false,
+  "model": {
+    "family": "vae",
+    "run_id": null,
+    "checkpoint_sha256": "072e077f6bb2187663d7fa592b72f0c29e56bfbf74a448ed51809345f2645ef5"
+  },
+  "sampler": {
+    "sampler": "vae_prior",
+    "weights": "model",
+    "label": "VAE decoder on N(0, I) prior draws"
+  },
+  "protocol": {
+    "reference": {
+      "dataset": "mnist",
+      "split": "official test",
+      "n": 10000,
+      "selection": "all 10,000 in order",
+      "seed": 2026,
+      "indices_sha256": "1899ec16689e0477ac35484f5cacefc22e284a929c103400ef4f1638739aba08",
+      "pixels_sha256": "f2517152a466c404c90e9c6cd12bddcf864c73dba57521ea8955385a45cb09dd"
+    },
+    "generation": {
+      "n": 10000,
+      "base_seed": 1000000,
+      "seed_rule": "image i draws its latent / x_T from a CPU torch.Generator(base_seed + i)"
+    },
+    "preprocessing": "[1,28,28] in [0,1] -> uint8 round(x*255) -> gray repeated to 3 channels; torch-fidelity then applies its TF1-compatible bilinear resize to 299x299 and (x-128)/128",
+    "feature_extractor": {
+      "library": "torch-fidelity",
+      "name": "inception-v3-compat",
+      "weights_sha256": "6726825d0af5f729cebd5821db510b11b1cfad8faad88a03f1befd49fb9129b2",
+      "fid_layer": "2048",
+      "isc_layer": "logits_unbiased"
+    },
+    "isc": {
+      "splits": 10,
+      "shuffle_seed": 2020
+    },
+    "batch_sizes": {
+      "generation": 250,
+      "features": 50
+    }
+  },
+  "environment": {
+    "python": "3.11.15",
+    "platform": "Darwin arm64",
+    "torch_threads": 4,
+    "generation_device": "mps",
+    "feature_device": "mps",
+    "versions": {
+      "torch": "2.4.1",
+      "torchvision": "0.19.1",
+      "torch-fidelity": "0.4.0",
+      "numpy": "1.26.4",
+      "pillow": "10.4.0"
+    },
+    "git_commit": "0d81f5dedbb2ffe2aa9683e824a5adfa6de73c7d",
+    "git_uncommitted_changes": false
+  },
+  "metrics": {
+    "fid": {
+      "value": 21.251986032456756,
+      "interval": {
+        "available": true,
+        "method": "bootstrap standard error, normal approximation (point +/- 1.96*sd)",
+        "level": 0.95,
+        "replicates": 200,
+        "resampling_seed": 7,
+        "low": 20.68701911516048,
+        "high": 21.81695294975303,
+        "boot_mean": 22.446745764194112,
+        "boot_sd": 0.2882537239217966,
+        "percentile_2_5": 21.913763669548526,
+        "percentile_97_5": 23.080295617191727,
+        "replicate_formula": "symmetric eigendecomposition, checked against torch-fidelity on the full data"
+      }
+    },
+    "inception_score": {
+      "value": 2.107169393641395,
+      "split_std": 0.032854997500497245,
+      "interval": {
+        "available": true,
+        "method": "bootstrap standard error, normal approximation (point +/- 1.96*sd)",
+        "level": 0.95,
+        "replicates": 1000,
+        "resampling_seed": 7,
+        "low": 2.0866025980717495,
+        "high": 2.1277361892110402,
+        "boot_mean": 2.1066850443695695,
+        "boot_sd": 0.010493455865451516,
+        "percentile_2_5": 2.0862504724057374,
+        "percentile_97_5": 2.128693515044201
+      }
+    },
+    "reference_inception_score": 2.128366449979594
+  },
+  "generated_pixels_sha256": "be981c829b2e1c565f8b5b9cea1023efbb5a688b8cad53d03daff27ebc4b5180",
+  "seconds": {
+    "reference_features": 334.83070225000847,
+    "generation": 0.9734027920057997,
+    "features": 418.80214845901355,
+    "point_metrics": 8.732959667104296,
+    "is_bootstrap": 110.9731399170123,
+    "fid_bootstrap": 621.8667062500026
+  },
+  "protocol_id": "072426148543a58af2c3be0b01568d4a3b15a862e60fc1e47cba2691f08fcd65",
+  "comparison_key": "01ebee060265516df0efdbaaa7495b34d7a20d1efd9a70eec643b92fae88cb44",
+  "canonical": true
+}

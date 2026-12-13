@@ -19,7 +19,7 @@ from anything checked in this repository.
 |---|---|---|---|
 | Train | 55,000 | Official training set, seeded random split (seed 42) | Fitting both models |
 | Validation | 5,000 | Same split | Checkpoint selection (and VAE early stopping) |
-| Test | 10,000 | Official test set | 32 reconstruction examples for the VAE gallery; FID/IS reference (**evaluation PENDING**). Never used for training or selection |
+| Test | 10,000 | Official test set | 32 reconstruction examples for the VAE gallery; FID/IS reference (completed 10,000-image evaluation). Never used for training or selection |
 
 Code: [api/mnist_data.py](../api/mnist_data.py).
 

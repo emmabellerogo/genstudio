@@ -29,6 +29,7 @@ import api_client  # noqa: E402
 import audit_store  # noqa: E402
 import content  # noqa: E402
 from animation import animation_html  # noqa: E402
+from comparison import comparison_rows, timing_rows  # noqa: E402
 from api_client import ApiFailure  # noqa: E402
 from audit_store import AuditError  # noqa: E402
 from manifest_check import FAILED, VERIFIED, check_manifest  # noqa: E402
@@ -166,8 +167,8 @@ def ddpm_tab(api_url: str) -> None:
     )
     ancestral = sampler == "ddpm"
     c1, c2, c3 = st.columns(3)
-    steps = c1.number_input(
-        "DDIM steps", 1, api_client.TRAIN_STEPS, 50, key="ddpm_steps", disabled=ancestral,
+    steps = c1.slider(
+        "DDIM steps", 1, api_client.TRAIN_STEPS, 50, step=1, key="ddpm_steps", disabled=ancestral,
     )
     eta = c2.slider("eta (0 = deterministic)", 0.0, 1.0, 0.0, 0.05, key="ddpm_eta", disabled=ancestral)
     with c3:
@@ -326,6 +327,18 @@ def show_metrics(body: dict) -> None:
         st.warning(f"Do not compare the two models' values: {comparison.get('reason')}.")
     served = [r for r in runs if r.get("configured_for_serving")]
     if served:
+        st.subheader("Stored model comparison")
+        markdown_table(comparison_rows(served))
+        st.caption("Values read from runs through /metrics. Intervals use the methods detailed below; IS is not digit accuracy.")
+        timings = timing_rows(served)
+        if timings:
+            st.subheader("Local sampling-speed measurements")
+            markdown_table(timings)
+            st.caption(
+                "Local generation plus PNG encoding after warm-up; excludes model loading, signing, "
+                "database and HTTP. These are not Render or browser latency measurements. "
+                "Compare speed only with matching device, mode, image count and sampler settings."
+            )
         for column, run in zip(st.columns(len(served)), served):
             with column:
                 show_run(run)

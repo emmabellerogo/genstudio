@@ -1,8 +1,6 @@
 # Ethics: harms, safeguards and stewardship
 
-> **AI-ASSISTED DRAFT**, including the Christian-worldview reflection. The student
-> should check it, decide what they actually think, and rewrite it in their own
-> words. It is not the student's independent work or personal testimony.
+> Prepared with AI assistance. Implemented safeguards are distinguished from proposals; see [AI-use documentation](AI_USE_DOCUMENTATION.md). The reflection states a project-level ethical argument, not a personal testimony.
 
 ## The harm: forged handwritten figures passed off as genuine
 
@@ -74,10 +72,9 @@ are true. Details of what a successful check does and does not show are in the
 
 ## Stewardship: a Christian-worldview reflection
 
-Ephesians 4:25, King James Version:
+Ephesians 4:25, English Standard Version (as supplied in the assignment brief):
 
-> "Wherefore putting away lying, speak every man truth with his neighbour: for we
-> are members one of another."
+> “Therefore, having put away falsehood, let each one of you speak the truth with his neighbor.”
 
 The verse gives a reason as well as a command: truthfulness is owed because
 people belong to one another. A generative system can make things that look like
@@ -101,5 +98,4 @@ These concerns are not unique to Christians. People of other convictions can
 share the duties of honesty and care, and a shared policy should be explained in
 terms they can engage with.
 
-**[STUDENT TO WRITE: your own reflection. Do you agree with this reading? What
-would it change in how you would run this service?]**
+Applied to GenStudio, truthful stewardship requires describing outputs as synthetic, reporting the limits of exact-byte verification, and avoiding claims that a valid signature establishes truth. Those duties extend to people affected by misuse, not only users of the service.

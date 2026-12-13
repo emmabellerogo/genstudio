@@ -1,38 +1,29 @@
-# Rubric checklist (AIT-204 Topic 7, "Target" column)
+# GenStudio rubric checklist
 
-Prepared 2026-12-13 from reading the code and artifacts. No tests, training or
-evaluation were run while preparing it; test results below were added afterwards. "Done" means the evidence exists, not
-that a grade is assured. Status values: done, partial, pending, not verified.
+Updated December 13, 2026 from the actual AIT-204 Topic 7 rubric and available code/artifact/user evidence. No tests or external checks were run for this update. [Verification ledger](VERIFICATION.md) distinguishes code inspection, assistant-reported execution and student-provided live evidence. These are evidence statuses, not predicted grades.
 
-| Criterion (weight) | Evidence | Status | What remains |
-|---|---|---|---|
-| ELBO derivation and DDPM forward/reverse (12%) | [THEORY_DRAFT.md](THEORY_DRAFT.md) | partial | AI-assisted draft only. Student to check, rewrite in own words and place where the grader will see it |
-| Implementation, training and sample quality (12%) | `api/mnist_vae.py`, `api/mnist_ddpm.py`, `api/train_mnist_*.py`, `api/register_models.py`; `artifacts/mnist_{vae,ddpm}/full/` (64 VAE samples, 32 reconstructions, 32 DDPM samples) | partial | DDPM convergence not shown (best epoch was the last of 50). Galleries are git-ignored and not yet visible in a report or dashboard. Side-by-side gallery in the Evaluation tab: built, mocked tests only |
-| Evaluation: FID, IS, qualitative (12%) | `api/evaluation.py`, `api/evaluate.py`, `tests/test_evaluation.py`, `tests/test_live_fidelity.py`, `.github/workflows/ci.yml`, `db/migrations/006_evaluations.sql`, README (protocol and metric failure modes) | pending | Full 10,000-image FID/IS with intervals: **PENDING, no results**. Migration 006 not applied; results not persisted to runs. Side-by-side gallery. CI checks torch-fidelity on a synthetic fixture only, **not** the model metrics, and the workflow is uncommitted so has not run on GitHub |
-| Provenance manifest and C2PA reasoning (12%) | `api/provenance.py`, `api/sample_log.py`, migrations 002-003, `GET /provenance/{sample_id}`, README "What it does and does not prove", [ETHICS_DRAFT.md](ETHICS_DRAFT.md) C2PA comparison | partial | Signing, persistence and retrieval are done (live checks below). "Sample Audit" view: built, mocked tests only. Publish the public key / `key_id` in the documentation |
-| Three-cloud deployment and Sample Audit (10%) | `render.yaml`, `ui/app.py`, `GET /samples`, thumbnail code `api/thumbnails.py` | pending | **Deployment URLs: PENDING.** UI built, mocked tests only, not checked in a browser; not deployed. Checkpoints are git-ignored and need a way onto Render; `render.yaml` lists no `GENSTUDIO_*` or signing-key variables; free-tier memory and speed unchecked. Hash-and-thumbnail storage is implemented |
-| Code execution and functionality (10%) | `tests/`, including `test_ddpm_is_deterministic_for_a_fixed_seed` and outage tests in `tests/test_genstudio_api.py`; `.github/workflows/ci.yml` | partial | Offline suite on 2026-12-13: 251 passed, 7 skipped. CI has not run (uncommitted). Deployed startup and scaling: not verified |
-| Participation and contribution (16%) | Git history (4 commits, 2026-12-11 to 2026-12-12, one author); uncommitted work in progress | not verified | Grader's judgement. Student to complete the statements below and commit the work |
-| Professional documentation (8%) | [MODEL_CARD.md](../MODEL_CARD.md), [DATASET_CARD.md](DATASET_CARD.md), README (methodology; "Data persisted / not persisted") | partial | **Three URLs: PENDING.** Final metrics. Public key in the README |
-| Ethical consideration (8%) | [ETHICS_DRAFT.md](ETHICS_DRAFT.md) | partial | AI-assisted draft. Student to rewrite and add own reflection. Watermarking is described but **not implemented**; governance measures are proposals |
+| Criterion | Weight | Status | Evidence and smallest remaining gap |
+|---|---:|---|---|
+| ELBO and DDPM theory | 12% | Implemented | Concepts contains variational ELBO derivation, KL regularization, forward/reverse equations and noise-MSE derivation linked to actual settings; [theory explanation](THEORY.md) supports the report |
+| Models/training/sample quality | 12% | Partial | Both trained and registered; ≥32 galleries and reconstructions included in [assets](VERIFICATION.md#evidence-included-in-the-repository). VAE plateau evidence; fixed 50-epoch DDPM run does not establish convergence. Hosted side-by-side gallery not yet demonstrated |
+| FID/IS/qualitative evaluation | 12% | Partial for Target | Full 10,000-image results and intervals persisted to runs 2/3; metadata rounding corrected and hosted warning gone. Actual reported-metric reproduction in CI is being prepared and is not yet a verified Actions result |
+| Signed provenance/C2PA reasoning | 12% | Demonstrated; discussion included | Real audit/E2E passes; hosted sample lookup verifies trusted signature and stored-row agreement. Full PNG comparison not demonstrated. Explain trusted-key/signature limits in final report |
+| Three-cloud deployment/audit | 10% | Demonstrated for principal flows | Render, Streamlit and Supabase connected; hosted sampling, interpolation, reconstruction, animation panel and audit shown. Protected deployed evaluator was disabled at last verified config; resolve architecture gap. Graceful cold-start recovery not yet demonstrated |
+| Code/CI/failure paths | 10% | Partial for Target | Claude reported 251 offline passes/7 skips; Emma supplied four live audit passes, one E2E pass and six focused regression passes. Two green push runs shown. No actual PR run or deployed cold-start recovery evidence |
+| Participation/contribution | 16% | Documented actions; grading not determined | [Contribution statement and task list](CONTRIBUTIONS.md); actual ownership belongs to Emma, substantial AI implementation disclosed. No minimum commit count established by supplied brief/rubric |
+| Professional documentation | 8% | In progress | Live UI/API URLs, final metrics, model/dataset cards, protocol, data policy and AI docs included. Report is included in README; individual video link is still missing |
+| Ethics | 8% | Written; AI assistance disclosed | [Ethics discussion](ETHICS.md) names realistic harm, C2PA/watermarking limits and governance proposals. ESV verse citation now aligned; project-level worldview reflection is included in README with AI assistance disclosed. Actual watermark implementation is not required |
 
-## Checks and who ran them
+## Remaining submission items
 
-| Check | Status |
-|---|---|
-| Real API and Supabase end-to-end, four signed samples (`tests/test_live_e2e.py`) | Run by the student, passed. Does not cover reconstruction, 1000-step DDPM or a deployed server |
-| Live audit check (`tests/test_live_audit.py`) | Run by the student, recorded in README 2026-12-12: 4 passed, 1 warning |
-| Offline suite | Run by the AI assistant 2026-12-13: 251 passed, 7 skipped |
-| Migration 006 in a disposable local Postgres (not Supabase) | Run by the AI assistant 2026-12-13: 45 passed |
-| Migrations applied to a fresh Supabase project | Not verified |
-| CI on GitHub | Not run |
-| Full FID/IS | PENDING |
-| UI end to end | Not verified (mocked tests only) |
-| Deployed services | PENDING |
+1. Review/execute/deploy the small Target changes currently being prepared; do not assume written code is verified.
+2. Resolve the protected evaluator and CI reported-metric reproduction requirements; document limitations honestly.
+3. Publish/inspect the comparison gallery and required training evidence. Explain stopping/convergence without claiming unproved convergence.
+4. Supabase project reference is recorded in README.
+5. Read and understand the [engineering report](../README.md#engineering-report) and [contribution statement](CONTRIBUTIONS.md); AI assistance is disclosed.
+6. Record an individual 3–5-minute video demonstrating working product, theory/implementation and actual contribution; link it from README.
+7. Confirm grader access and submit.
 
-## Student to complete
+## Not additional requirements
 
-- **Live URLs:** UI **[PENDING]**, API **[PENDING]**, database **[PENDING]**
-- **Personal contribution statement:** **[STUDENT MUST WRITE]**
-- **Video walkthrough link:** **[STUDENT MUST ADD]** (the rubric asks for this
-  from team submissions; confirm with the instructor for an individual one)
+The provided brief/rubric does not demand a GAN, numerical hosting/token-cost comparison, extensive latency distributions, shape tables, a particular Git branch or minimum commit count. CI model-metric reproduction is a Target criterion; no equivalent requirement should be invented from earlier feedback. Additional course AI policy, prior instructor feedback and individual-submission permission remain unavailable.

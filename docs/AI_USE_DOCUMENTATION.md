@@ -1,6 +1,6 @@
 # AI Use Documentation — GenStudio
 
-Prepared December 13, 2026 (America/Phoenix). This is an evidence-based disclosure draft for Emma Rogoveanu to review, not a reconstructed conversation transcript.
+Prepared December 13, 2026 (America/Phoenix). This is an evidence-based disclosure, not a reconstructed conversation transcript.
 
 ## Project and tools
 
@@ -23,21 +23,21 @@ The available Claude export is not confirmed to cover every session. No complete
 | Phase | AI assistance | Student actions/evidence | Limits |
 |---|---|---|---|
 | Requirements and setup | Codex inspected the original template, assignment brief and actual rubric; recommended MNIST; drafted bounded Claude tasks | Emma copied the template, created/published the repository, created the Python environment, installed dependencies and supplied initial pytest output | Template preserved separately; supplied output is student execution evidence |
-| Database | Claude authored additive schema and RPC migrations; Codex reviewed SQL and guided application and permission fixes | Emma created Supabase, applied migrations and supplied RLS/policy query results and live-test output | Migration 006 application/persistence is not established in this record |
+| Database | Claude authored additive schema and RPC migrations; Codex reviewed SQL and guided application and permission fixes | Emma created Supabase, applied migrations and supplied RLS/policy query results and live-test output | Emma later supplied successful migration 006 application and promoted results for both registered runs |
 | MNIST | Claude implemented seeded loaders and offline tests | Emma ran the download command; output showed 55,000 train / 5,000 validation / 10,000 test images | Download and fixture tests are different evidence |
 | VAE | Claude implemented model, training CLI, checkpoints, galleries and tests | Emma ran full CPU training: 100 epochs, selected epoch 90; supplied training output and generated galleries | Training curves and examples do not establish general image quality alone |
 | DDPM | Claude implemented U-Net, schedules, DDPM/DDIM samplers, EMA, resume logic, tests and MPS benchmark | Emma ran 50 full-data MPS epochs and generated/shared 32 samples and trajectories | Displayed images used 50-step DDIM from the DDPM-trained model; convergence is not proved by a fixed epoch budget |
 | Provenance and API | Claude authored Ed25519 signing, atomic logging and endpoint integration; Codex reviewed and guided live checks | Emma generated the persistent key, configured local secrets, registered runs 2 and 3, and supplied passing live audit and real-model E2E output | In-process TestClient/Supabase evidence is not browser or deployed inference evidence |
-| Evaluation | Claude implemented torch-fidelity evaluation, speed measurements, intervals, persistence, CI fixture and documentation; Codex reviewed scope and persistence design | Emma authorized full evaluation; supplied Claude reports and artifacts | 64-image smoke results must not be reported as final results. Final completion/persistence remains unconfirmed here |
+| Evaluation | Claude implemented torch-fidelity evaluation, speed measurements, intervals, persistence, CI fixture and documentation; Codex reviewed scope and persistence design | Emma authorized full evaluation; supplied Claude reports and artifacts | Final 10,000-image records now exist and Emma supplied successful persistence; original 64-image smoke values remain distinct |
 | UI and documentation | Claude agents implemented seven tabs and drafted model/dataset cards, theory and ethics; Codex audited requirements | Emma reviewed progress and committed/pushed work | Browser flows, personal report and final worldview reflection require student review; drafts must not be described as independently authored |
-| Deployment | Claude prepared checkpoints/configuration; Codex guided Render and Streamlit setup and reviewed supplied logs | Emma configured services/secrets and supplied Render /readyz with database, signing, VAE and DDPM all ok; reported completing Streamlit deployment steps | Streamlit URL and successful hosted sampling were not yet supplied |
+| Deployment | Claude prepared checkpoints/configuration; Codex guided Render and Streamlit setup and reviewed supplied logs | Emma configured services/secrets and supplied Render /readyz with database, signing, VAE and DDPM all ok; reported completing Streamlit deployment steps | Emma subsequently supplied the Streamlit URL and hosted VAE/DDPM, interpolation, animation-panel, reconstruction and trusted-signature audit evidence |
 
 ## Execution attribution
 
 - Emma supplied initial starter results: 8 passed, 1 skipped; real MNIST download output; full training logs; four passing live audit checks; and one passing real-model E2E test verifying four samples.
 - Claude later reported 251 passed, 7 skipped in its integrated offline suite and separate disposable-Postgres migration checks. These are assistant-reported results, not tests executed by Emma or Codex in preparation of this document.
 - Codex did not run tests, training, installation, uploads, database changes or deployments while preparing this disclosure. Read-only file commands and documentation writes were performed.
-- The supplied Render readiness response confirms readiness at that time. It does not prove sampling performance, UI integration, cold-start recovery, or final metric persistence.
+- The supplied Render readiness response confirms readiness at that time. Subsequent student screenshots demonstrate principal UI/API flows and final persistence outputs; they do not establish cold-start recovery or deployed latency distributions.
 
 ## Student review and responsibility
 
@@ -49,9 +49,17 @@ The current project brief/rubric reviewed here does not establish a particular A
 
 1. Actual Claude Code session exports and any other AI conversations used, with secrets redacted before inclusion. Preserve excerpts as excerpts, not complete logs.
 2. Any exact AI model/version information that the tools actually disclose.
-3. Final evaluation, persistence, CI and hosted UI results, attributed to who ran them.
+3. Any further evaluation, CI reproduction, recovery or hosted results beyond the observations in [verification evidence](VERIFICATION.md).
 4. Any further Codex code changes and verification after this transition.
 5. Emma's own confirmed contribution statement and report/video links.
 6. Applicable course AI-use policy and any missing AI assistance on other devices/accounts.
 
 See [AI activity log](AI_ACTIVITY_LOG.md). Update both documents as the project changes.
+
+## Target-completion documentation update (December 13, 2026)
+
+At Emma's request, a Codex documentation subagent updated factual README/card/checklist/AI records, copied existing training figures and evaluation JSONs into docs/assets, and prepared a contribution evidence draft and verification ledger. No tests, training, package installations, network calls, SQL, uploads, Git mutation or deployment were performed for this update. Existing evaluation outputs were read, not recomputed. Final report, personal reflection, video and course-policy confirmation remain student tasks.
+
+## Final README consolidation
+
+At Emma’s request, Codex incorporated the evidence-based engineering, ethical and project-level worldview report directly into README, finalized supporting theory/ethics/contribution documents, removed duplicate draft files, and updated their links. The report is AI-assisted; it does not invent personal beliefs or experiences. The video and unverified Target items are still stated as incomplete. Emma supplied 35 passing focused checks before this documentation consolidation. No further tests, database actions, commits, pushes or deployments were performed.

@@ -8,15 +8,42 @@ A Streamlit app samples both models, compares them and audits any past sample.
 
 | Tier | Platform | URL |
 |------|----------|-----|
-| **UI** | Streamlit Community Cloud | PENDING (not deployed) |
-| **API** | Render | PENDING (not deployed) |
-| **Data** | Supabase | PENDING (add the project URL) |
+| **UI** | Streamlit Community Cloud | [Open GenStudio](https://genstudio-rnbt8kvovaiwktc6nqzjwe.streamlit.app/) |
+| **API** | Render | [API documentation](https://genstudio-api-swlr.onrender.com/docs) |
+| **Data** | Supabase | Project reference: `fwnnwaibvccpddaccrri` |
+
+GitHub: [emmabellerogo/genstudio](https://github.com/emmabellerogo/genstudio).
+
+## Submission links
+
+- [Engineering report](#engineering-report): engineering analysis, ethical reflection and Christian-worldview discussion (AI assistance disclosed).
+- Individual presentation (3–5 minutes): **Not yet recorded; video link will be added after recording.**
+- [Individual contribution evidence and task list](docs/CONTRIBUTIONS.md).
+- [AI-use documentation](docs/AI_USE_DOCUMENTATION.md) and [activity log](docs/AI_ACTIVITY_LOG.md).
+
+## Recorded results and verification
+
+| Model | FID (95% interval), lower is better | Inception Score (95% interval) |
+|---|---|---|
+| VAE (run 2) | 21.2520 [20.6870, 21.8170] | 2.1072 [2.0866, 2.1277] |
+| DDPM, 50-step DDIM, EMA (run 3) | 5.0869 [4.8134, 5.3604] | 2.0813 [2.0621, 2.1006] |
+
+Each model generated 10,000 images, compared with the same 10,000 official MNIST test images using torch-fidelity. Sampling is VAE prior decoding versus the DDPM-trained model's **50-step DDIM, eta 0, EMA** sampler. These are final measured values, not 64-image smoke results. The 95% intervals use a normal approximation from bootstrap standard errors (200 FID and 1,000 IS resamples). They describe resampling variability, not retraining uncertainty or ImageNet-to-MNIST domain mismatch. FID bootstrap means shifted upward; these point-centered approximate intervals are not bias-corrected and must not be presented as full population uncertainty.
+
+Emma persisted these evaluations to Supabase runs **2** and **3** and supplied successful output; the hosted Evaluation metadata warning disappeared after the rounding fix. [Original VAE evaluation record](docs/assets/evaluation_vae.json), [DDPM record](docs/assets/evaluation_ddpm.json), and [local timing record](docs/assets/timing_cpu_per_image.json) preserve the measurement protocol. Original local records have null run IDs; the persistence helper bound each to its registered checkpoint, as recorded in [verification evidence](docs/VERIFICATION.md).
+
+On the same local CPU, per-image generation plus PNG encoding averaged **0.208 ms/image for VAE** and **246.095 ms/image for DDPM/DDIM**, after one warm-up and over three trials of eight images. These small local measurements exclude model loading, signing, database, HTTP and browser time; they are **not Render latencies**. VAE sampling was much faster under these conditions. DDPM had lower FID; the close IS values do not establish digit accuracy or overall superiority.
+
+Emma supplied screenshots/results for hosted VAE sampling, interpolation, DDPM sampling and an animation panel, reconstruction, and trusted-key Sample Audit verification. Hosted cold-start recovery and a 32-per-model Evaluation comparison gallery are still not independently demonstrated. The full PNG was not uploaded for the displayed audit verification. Two CI push runs were reported green; see [evidence and limits](docs/VERIFICATION.md).
 
 ## Documents
 
+- [Verification evidence and published curves/galleries](docs/VERIFICATION.md)
+- [Convergence evidence](docs/CONVERGENCE_EVIDENCE.md)
+
 - [Model card](MODEL_CARD.md)
 - [Dataset card](docs/DATASET_CARD.md)
-- [Theory](docs/THEORY_DRAFT.md) and [ethics](docs/ETHICS_DRAFT.md) (AI-assisted drafts)
+- [Theory](docs/THEORY.md) and [ethics](docs/ETHICS.md) (AI assistance disclosed)
 - [Rubric checklist](docs/RUBRIC_CHECKLIST.md)
 - [Deployment steps](docs/DEPLOYMENT.md)
 - Evaluation methodology: [FID / Inception Score and sampling speed](#fid--inception-score-and-sampling-speed)
@@ -217,8 +244,7 @@ trajectory). Pure torch; no FastAPI or Supabase. Reuses the seeded loaders in
   Compare galleries across checkpoints (digit-like strokes, diversity, no collapse or
   noise speckle), then decide whether to stop, extend with `--resume`, or change settings.
   Checkpoint selection never uses the official test set.
-- **Runtime is unmeasured.** Time one epoch on your machine (CPU vs MPS) before choosing a
-  device and epoch budget for the full run.
+- **Recorded runtime:** the submitted DDPM ran 50 MPS epochs in about 5,035 seconds (84 minutes). This is local training time, not serving latency, and is not a device-controlled comparison with CPU VAE training.
 
 All commands run from the repo root.
 
@@ -378,8 +404,8 @@ be a `runs` row whose `model_family` matches the manifest.
 
 | Check | What it exercises | Result |
 |---|---|---|
-| Live audit check (`tests/test_live_audit.py`), run by hand on the team Supabase project, recorded 2026-12-12 | Real Supabase REST API and Postgres | **4 passed, 1 warning** |
-| Offline suite (plain `pytest`), run 2026-12-13 | Python code with a mocked database; **not** the SQL | 251 passed, 7 skipped |
+| Live audit check (`tests/test_live_audit.py`), run by Emma on the project Supabase database, recorded 2026-12-12 | Real Supabase REST API and Postgres | **4 passed, 1 warning** |
+| Offline suite (plain `pytest`), run 2026-12-13 | Python code with a mocked database; **not** the SQL; Claude-reported integrated result | 251 passed, 7 skipped |
 
 The live check passed only after the `runs` grants now in
 `004_runs_service_role_grants.sql` were applied by hand. It has not been run
@@ -410,6 +436,8 @@ Run in the Supabase SQL Editor, each once, in this order (all are safe to re-run
 | 3 | `db/migrations/003_log_sample_rpc.sql` | Atomic sample + manifest insert |
 | 4 | `db/migrations/004_runs_service_role_grants.sql` | Backend privileges on `runs` |
 | 5 | `db/migrations/005_reconstruction_inputs.sql` | Upload-hash table; one run per checkpoint |
+| 6 | `db/migrations/006_evaluations.sql` | Evaluation history and validated metric promotion |
+| 7 | `db/migrations/007_runs_anon_read.sql` | Explicit anon run SELECT for Sample Audit |
 
 Apply 005 before registering. It fails, changing nothing, if two runs already hold
 the same checkpoint.
@@ -563,8 +591,7 @@ current key is served.
 
 ### Legacy template endpoints
 
-`/runs` and `/runs/{id}` return both row kinds, with extra fields and nulls where a
-kind has no value. `/healthz` and `/version` are unchanged.
+`/runs` and `/runs/{id}` return both row kinds, with extra fields and nulls where a kind has no value. `/livez` is the process-only host health check; `/healthz` reports dependency status; `/readyz` checks database, signer and both models.
 
 `POST /datasets` and `POST /train` are unauthenticated writes, so they are
 **disabled by default** (403), as are `/generate`, `/reconstruct`, `/interpolate` and
@@ -575,9 +602,7 @@ GENSTUDIO_ENABLE_LEGACY_WRITES=true .venv/bin/uvicorn api.main:app --port 8000
 ```
 
 Only `true` or `1` enables them. Never set it on a public deployment;
-`render.yaml` does not. This switch covers those two routes only: the template's
-`/reconstruct` still writes an `image_metadata` row, and the sampling and
-reconstruction routes write audit rows, all without authentication or a rate limit.
+`render.yaml` does not. The switch also guards the legacy model-use routes listed above. GenStudio sampling and reconstruction remain public and write audit rows; per-request work and concurrency bounds are not user authentication or rate limiting.
 
 ### Tests
 
@@ -648,7 +673,7 @@ there are at most 2048 images per set.
   count and can look good for a model that copies training images.
 - **IS** rewards confident and varied *ImageNet* class predictions. It is **not
   digit-class accuracy**, ignores the reference set, and can miss mode dropping
-  within a digit. Real MNIST scores low (about 1.7 on 64 test images).
+  within a digit. The official 10,000-image MNIST reference scored 2.1284 in this protocol; this is an ImageNet classifier result, not digit recognition accuracy.
 - Neither detects memorisation. Read both beside the sample galleries.
 
 ### Sampling speed
@@ -698,13 +723,11 @@ and the result is non-canonical: stored in history only, never in `runs.fid`.
 
 ### Persistence and the API
 
-Migration `006_evaluations.sql` (**not yet applied** to Supabase) adds the
+Migration `006_evaluations.sql` (applied by Emma to Supabase on December 13, 2026) adds the
 `run_evaluations` history table. Its function is the only write path: it rejects a
 missing or non-false smoke flag and missing, non-numeric, non-finite or
 inconsistent metric fields. It also revokes `UPDATE` on `runs` from the API roles.
-It passed 45 checks in a disposable local Postgres with Supabase-like roles and
-default grants; effective grants on the real project must still be checked (queries
-in the file header).
+Claude reported 45 checks in a disposable local Postgres with Supabase-like roles and default grants. Emma subsequently supplied successful live persistence output for both evaluations. This verifies the used write/read paths, not a complete privilege audit.
 
 **Reduced-count evaluations never populate the canonical `runs` metrics**: under
 the current rule both the generated and reference sets must have 10,000 images.
@@ -725,9 +748,45 @@ fit Render's free tier; use the CLI locally.
 ### CI
 
 `.github/workflows/ci.yml` runs the offline tests, plus **real** torch-fidelity on
-a fixed synthetic fixture (`tests/test_live_fidelity.py`). The fixture job does
-**not** reproduce the reported model metrics: CI has no checkpoints and does not
-run the 10,000-image protocol.
+a fixed synthetic fixture (`tests/test_live_fidelity.py`). The synthetic fixture job alone does **not** reproduce reported model metrics. Target-level model-metric reproduction is being added separately; its code and artifact export must be reviewed, run and pushed before a successful Actions result can be claimed.
+
+## Engineering report
+
+Prepared with AI assistance from the project evidence documented in [AI-use documentation](docs/AI_USE_DOCUMENTATION.md). Technical results and limitations are distinguished from personal experience.
+
+### Engineering analysis and justification
+
+GenStudio compares two unconditional generative models on MNIST: a variational autoencoder (VAE) and a denoising diffusion probabilistic model (DDPM). MNIST's small grayscale images make a trained demonstration more manageable than face generation while allowing visible differences in reconstruction, generation and sampling cost. The official training set was divided deterministically into 55,000 training and 5,000 validation images. The 10,000 official test images were excluded from training and checkpoint selection and used as the reference for final generative evaluation. Labels were not used to train either model, so the interface cannot request a particular digit.
+
+The VAE is an MLP with 784 input pixels, hidden sizes 512 and 256, and a 20-dimensional Gaussian latent representation. Its encoder predicts a mean and log variance. Reparameterization samples a latent while retaining a differentiable path to the encoder. Training minimizes reconstruction binary cross-entropy plus the KL divergence to a standard normal prior, with beta equal to one. The reconstruction term rewards retaining image information; KL regularization supports generation from prior draws rather than only decoding encoded inputs. Because MNIST has grayscale values, BCE uses soft targets. The resulting objective omits the continuous-Bernoulli normalization and should not be compared directly with binarized-MNIST likelihoods in papers.
+
+The DDPM uses a 1,840,449-parameter U-Net with timestep conditioning, a bottleneck attention layer and a 1,000-step linear noise schedule. During training, a random timestep determines how much known Gaussian noise is added to an image; the network predicts that noise using MSE. The Concepts tab connects this objective to a reweighted variational bound. The displayed and evaluated reduced-step output uses the trained DDPM with 50-step DDIM sampling, eta zero, clipped clean-image predictions and exponential-moving-average weights. This is a different inference procedure from 1,000-step ancestral DDPM, not a claim that adjacent DDPM updates can simply skip timesteps.
+
+The VAE ran for 100 CPU epochs, about 664 seconds, selecting epoch 90 by validation negative ELBO. Its selected negative ELBO was 98.7943 nats per image, including reconstruction 78.2868 and KL 20.5075. The curve largely plateaued. The DDPM ran for 50 MPS epochs, about 5,035 seconds, selecting epoch 50 with EMA validation MSE 0.0215741. Both runs had finite, improving objectives and no reported divergence. However, their objective scales differ and cannot establish relative stability numerically. One seed per model, different training devices and a final-epoch DDPM optimum limit the conclusion: the VAE has clearer plateau evidence, while DDPM convergence is not established merely by reaching 50 epochs.
+
+In the shared galleries, both models produced mostly recognizable digits. VAE samples were generally softer and some were ambiguous. Its held-out reconstructions usually preserved digit identity while smoothing strokes. DDPM samples appeared crisper but included malformed or ambiguous strokes. These are qualitative observations from particular galleries, not proof of coverage or freedom from memorization. The report presents them alongside metrics because a single number cannot convey whether a generated mark resembles a useful handwritten digit.
+
+Final evaluation used torch-fidelity with 10,000 generated images per model and the same 10,000 test references. VAE FID was 21.2520; DDPM/DDIM FID was 5.0869, favoring the diffusion model under this protocol. IS was 2.1072 for VAE and 2.0813 for DDPM; the reference IS was 2.1284. Their close IS values do not contradict the visual/FID difference. IS measures confidence and diversity of ImageNet predictions, does not use the real reference distribution and is not digit-class accuracy. FID also uses ImageNet features, making both metrics imperfect proxies for small handwritten digits. Neither establishes truthfulness, originality or absence of memorization.
+
+The recorded intervals use bootstrap standard errors: 200 FID and 1,000 IS resamples. FID intervals are approximately [20.6870,21.8170] and [4.8134,5.3604]; IS intervals are [2.0866,2.1277] and [2.0621,2.1006]. They are normal approximations centered on the observed statistic, not bias-corrected intervals. FID bootstrap means shifted upward, so these intervals should not be interpreted as complete uncertainty about a population distance. They omit retraining and domain uncertainty.
+
+A matched local CPU timing used one warm-up and three trials of eight images in per-image mode. Generation plus PNG encoding averaged 0.2078 milliseconds per VAE image and 246.0952 milliseconds per DDPM/DDIM image. VAE was much faster in that setting, consistent with one decoder pass versus repeated denoising. Signing, database, HTTP, loading and browser time were excluded; these are not Render measurements. The architecture keeps Streamlit thin, generation/signing in FastAPI, and queryable metadata in Supabase. Recorded results were persisted to runs two and three and surfaced through the deployed interface.
+
+### Ethical reflection and worldview
+
+A realistic scaled harm is forged handwritten figures presented as a person's genuine writing: a generated digit could alter a payment amount, delivery quantity or grade on a scanned record. This demonstration is limited to unconditional 28-by-28 digits and does not imitate a named writer, so ordinary editing could be easier. Nevertheless, the service pattern could be reused with higher-resolution, conditional generators, increasing the plausibility of fraud and the difficulty of resolving disputes. The person wrongly charged or accused may never have used the service.
+
+GenStudio attaches a custom C2PA-style provenance manifest to each served generated sample. An Ed25519 signature covers the sample and run identifiers, checkpoint hash, dataset, seed, generation settings and image hash. The image hash covers the exact PNG bytes returned before base64 encoding. Supabase saves each sample and manifest atomically so an insertion failure cannot leave that sample without its receipt. Audit rows expose only a bounded preview, hash and parameters rather than full image files. Upload reconstruction logging records only the input hash.
+
+A downstream consumer needs the original PNG and a public key obtained through a trusted channel. A valid signature shows that the corresponding private-key holder signed the unchanged payload; matching the PNG hash binds that payload to those exact bytes. It does not independently prove the model ran, the timestamp is accurate or every claim is true. A compromised server or stolen key could sign false assertions. The audit view therefore distinguishes verifying the signature and stored row from actually comparing an uploaded original PNG. Database operators may delete records, and absence of a record does not establish human origin.
+
+This implementation is not standards-compliant C2PA: it has no interoperable embedded manifest, certificate chain or trusted timestamp. Standards-based content credentials could help downstream tools discover and validate provenance more consistently, but would still communicate signed assertions rather than factual truth. A screenshot, crop or re-encoding changes the exact-byte binding. Consumers should neither treat a failed hash match as proof of deception nor an unsigned file as proof that a human created it.
+
+Watermarking would provide a complementary signal when file metadata is stripped. An invisible watermark might survive some transformations, while a visible synthetic label could inform an honest viewer immediately. Neither is implemented here. Small grayscale images provide little capacity, transformations and deliberate removal can damage a watermark, and false positives or negatives would matter to people accused of forgery. A visible label is easy to crop. Provenance and watermarking can reduce uncertainty for cooperative users but cannot compel dishonest users to retain evidence.
+
+Governance should accompany technical safeguards: name an accountable owner, state acceptable use, review new capabilities before release, protect and rotate signing keys, and provide a reporting and correction process. More capable models would warrant stronger access controls and quotas. Retention rules should cover publicly readable previews and parameters, because even a 14-by-14 digit preview is recognizable and hashing is not anonymization. These measures are proposals unless separately implemented; concurrency limits alone are not authentication or per-user rate limiting.
+
+The assignment's Ephesians 4:25 ESV instruction—“Therefore, having put away falsehood, let each one of you speak the truth with his neighbor”—supports a duty to describe the system and its safeguards honestly. A stranger can check signed provenance against a trusted key and exact file, but cannot verify truth from a signature. Stewardship includes resisting false assurance and acknowledging incomplete checks. Applied to GenStudio, this means publishing measured limitations, distinguishing signed claims from established facts, and preserving evidence even when it reveals an incomplete requirement. The obligation to a neighbor includes avoiding both deceptive synthetic content and exaggerated promises about safeguards.
 
 ## Legacy template API endpoints
 

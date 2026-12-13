@@ -19,8 +19,9 @@ jobs:
 
   fidelity-fixture:
     # REAL torch-fidelity FID/IS with the pinned Inception weights on a fixed
-    # synthetic fixture. It does NOT reproduce the reported model metrics: CI has
-    # neither the checkpoints nor the 10,000-image protocol.
+    # synthetic fixture. It does NOT reproduce the reported model metrics:
+    # this fixture job does not load the committed checkpoints or run the
+    # 10,000-image model protocol.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,3 +39,24 @@ jobs:
       - run: python -m pytest tests/test_live_fidelity.py -v
         env:
           GENSTUDIO_LIVE_FIDELITY: "1"
+
+  reported-model-metrics:
+    # Actual final 10,000-image evaluation outputs, not the synthetic fixture.
+    # Recomputes FID/IS with torch-fidelity from lossless cached statistics/logits.
+    # Does not regenerate images, re-extract Inception features or rerun intervals.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: "4"
+      OMP_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r api/requirements.txt
+      - name: Require exported final model evidence
+        run: test -f evaluation_evidence/manifest.json || { echo "Run scripts/reproduce_metrics.py export before pushing this workflow (see docs/CI_REPRODUCTION.md)."; exit 1; }
+      - run: python scripts/reproduce_metrics.py verify
