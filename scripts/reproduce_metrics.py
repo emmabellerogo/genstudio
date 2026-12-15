@@ -64,18 +64,27 @@ def check_record(record: dict, family: str) -> None:
         raise ValueError("evaluation checkpoint differs from committed checkpoint")
 
 
-def export_evidence(source: Path, output: Path) -> None:
+def source_for_family(source: Path, family: str, ddpm_source: Path | None = None) -> Path:
+    """Keep an unchanged VAE evaluation while replacing only the DDPM result."""
+    if family not in FAMILIES:
+        raise ValueError("unknown model family")
+    return ddpm_source if family == "ddpm" and ddpm_source is not None else source
+
+
+def export_evidence(source: Path, output: Path, ddpm_source: Path | None = None) -> None:
     if output.exists():
         raise ValueError(f"refusing to overwrite {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=".metric-export-", dir=output.parent))
     try:
         entries = {}
-        reference_hash = None
+        comparison_keys = []
         for family in FAMILIES:
-            record = json.loads((source / f"result_{family}.json").read_text())
+            selected_source = source_for_family(source, family, ddpm_source)
+            record = json.loads((selected_source / f"result_{family}.json").read_text())
             check_record(record, family)
-            cache = source / f"features_{family}.npz"
+            comparison_keys.append(record["comparison_key"])
+            cache = selected_source / f"features_{family}.npz"
             with np.load(cache, allow_pickle=False) as features:
                 logits = features["logits"]
                 if logits.shape != (N, 1008) or logits.dtype != np.float32 or not np.isfinite(logits).all():
@@ -83,20 +92,19 @@ def export_evidence(source: Path, output: Path) -> None:
                 reference = packed_statistics(features["reference_pool"])
                 generated = packed_statistics(features["pool"])
                 np.savez_compressed(temporary / f"{family}.npz", **generated, logits=logits)
-                # Both model results must use exactly the same reference features.
-                this_hash = hashlib.sha256(features["reference_pool"].tobytes()).hexdigest()
-                if reference_hash is None:
-                    np.savez_compressed(temporary / "reference.npz", **reference)
-                    reference_hash = this_hash
-                elif reference_hash != this_hash:
-                    raise ValueError("model evaluations do not share reference features")
+                # Retain each extraction exactly. The protocol/reference pixels
+                # must match, but floating-point feature values can vary by run.
+                np.savez_compressed(temporary / f"reference_{family}.npz", **reference)
             (temporary / f"result_{family}.json").write_text(json.dumps(record, indent=2) + "\n")
             entries[family] = {"source_cache_sha256": sha256(cache),
-                               "checkpoint_sha256": record["model"]["checkpoint_sha256"]}
+                               "checkpoint_sha256": record["model"]["checkpoint_sha256"],
+                               "reference_file": f"reference_{family}.npz"}
+        if len(set(comparison_keys)) != 1:
+            raise ValueError("the VAE and DDPM evaluation protocols are not comparable")
         files = {p.name: {"sha256": sha256(p), "bytes": p.stat().st_size} for p in temporary.iterdir()}
         if any(item["bytes"] >= 95_000_000 for item in files.values()):
             raise ValueError("evidence file exceeds safe ordinary Git file size; do not commit it")
-        manifest = {"schema": "genstudio.metric-evidence/1", "scope": "point metrics from cached features",
+        manifest = {"schema": "genstudio.metric-evidence/2", "scope": "point metrics from cached features",
                     "n": N, "fid_dim": DIM, "families": entries, "files": files,
                     "versions": {"torch-fidelity": "0.4.0", "numpy": "1.26.4", "torch": "2.4.1"}}
         (temporary / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -122,7 +130,7 @@ def reproduce(directory: Path) -> None:
     from torch_fidelity.metric_fid import fid_statistics_to_metric
     from torch_fidelity.metric_isc import isc_features_to_metric
     manifest = json.loads((directory / "manifest.json").read_text())
-    if manifest["schema"] != "genstudio.metric-evidence/1":
+    if manifest["schema"] not in ("genstudio.metric-evidence/1", "genstudio.metric-evidence/2"):
         raise ValueError("unknown evidence schema")
     for package, expected in manifest["versions"].items():
         actual = importlib.metadata.version(package).split("+")[0]
@@ -130,13 +138,16 @@ def reproduce(directory: Path) -> None:
             raise ValueError(f"{package}: expected {expected}, found {actual}")
     verify_files(directory, manifest)
     torch.set_num_threads(4)
-    with np.load(directory / "reference.npz", allow_pickle=False) as arrays:
-        reference = unpack_statistics(arrays)
     comparisons = []
     for family in FAMILIES:
         record = json.loads((directory / f"result_{family}.json").read_text())
         check_record(record, family)
         comparisons.append(record["comparison_key"])
+        reference_file = manifest["families"][family].get("reference_file", "reference.npz")
+        if Path(reference_file).name != reference_file or reference_file not in manifest["files"]:
+            raise ValueError("invalid or unverified reference filename")
+        with np.load(directory / reference_file, allow_pickle=False) as arrays:
+            reference = unpack_statistics(arrays)
         with np.load(directory / f"{family}.npz", allow_pickle=False) as arrays:
             generated = unpack_statistics(arrays)
             logits = arrays["logits"]
@@ -167,11 +178,12 @@ def main():
     export = commands.add_parser("export")
     export.add_argument("--source", type=Path, required=True)
     export.add_argument("--output", type=Path, default=ROOT / "evaluation_evidence")
+    export.add_argument("--ddpm-source", type=Path, help="new DDPM-only evaluation; reuse VAE from --source")
     verify = commands.add_parser("verify")
     verify.add_argument("--evidence", type=Path, default=ROOT / "evaluation_evidence")
     args = parser.parse_args()
     if args.command == "export":
-        export_evidence(args.source, args.output)
+        export_evidence(args.source, args.output, args.ddpm_source)
     else:
         reproduce(args.evidence)
 

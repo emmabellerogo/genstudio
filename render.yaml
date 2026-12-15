@@ -33,7 +33,7 @@ services:
       - key: GENSTUDIO_DDPM_CHECKPOINT
         value: models/ddpm/best.pt
       - key: GENSTUDIO_DDPM_RUN_ID
-        value: "3"
+        value: "4"
       # One small instance: one compute job at a time, one thread.
       - key: GENSTUDIO_MAX_CONCURRENT
         value: "1"

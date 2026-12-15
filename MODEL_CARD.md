@@ -20,8 +20,8 @@ either model for a particular digit.
 | Parameters | 1,082,680 (computed from layer sizes) | 1,840,449 |
 | Objective | Negative ELBO: summed pixel BCE + KL, beta = 1 | Noise-prediction MSE, uniform t; T = 1000, linear beta 1e-4 to 0.02 |
 | Optimiser | Adam, lr 1e-3, batch 128 | Adam, lr 2e-4, batch 128, gradient clip 1.0, EMA 0.999 (with warm-up) |
-| Run | CPU, 100 epochs (limit 100), about 664 s | Apple MPS, 50 epochs (limit 50), about 5,035 s |
-| Selected checkpoint | Epoch 90, lowest validation negative ELBO | Epoch 50, lowest validation loss of the EMA weights |
+| Run | CPU, 100 epochs, about 664 s | Apple MPS continuation from epoch 50, stopped at 85; cumulative about 10,707 s |
+| Selected checkpoint | Epoch 90, lowest validation negative ELBO | Epoch 75 under patience 10 / min_delta 0.0001 on EMA validation loss; registered run 4 |
 | Sampling | Decode prior draws, supplied latents, or a line between two latents | DDIM, 50 steps, eta 0 by default; 1000-step ancestral DDPM on request; EMA weights and clipped x0 by default |
 
 ## Training results (validation, not test)
@@ -31,18 +31,16 @@ either model for a particular digit.
 | VAE, epoch 90 | Negative ELBO (nats/image) | 98.79 |
 | | Reconstruction BCE | 78.29 |
 | | KL | 20.51 |
-| DDPM, epoch 50 | Noise MSE, EMA weights | 0.02157 |
-| | Noise MSE, raw weights | 0.02221 |
+| Selected DDPM, epoch 75 | Noise MSE, EMA weights | 0.0212010 |
+| | Noise MSE, raw weights | 0.0217739 |
 
-Sources: local `artifacts/mnist_{vae,ddpm}/full/metrics.json` and `config.json`. [VAE ELBO curve](docs/assets/vae_elbo_curve.png) and [DDPM loss curve](docs/assets/ddpm_loss_curve.png) are included for a fresh clone. The two objectives are different
+Sources: local `artifacts/mnist_vae/full/metrics.json` and `artifacts/mnist_ddpm/convergence_check/metrics.json`, plus their configuration and epoch-75 artifact manifest. [VAE ELBO curve](docs/assets/vae_elbo_curve.png) and [DDPM loss curve](docs/assets/ddpm_loss_curve.png) are included for a fresh clone. The two objectives are different
 quantities and **cannot be compared with each other**. The VAE values use soft
 grayscale targets, so they are not comparable with binarised-MNIST results.
 
-**Convergence.** The VAE's validation objective had levelled off (best at epoch
-90; early stopping with patience 10 triggered at epoch 100). The DDPM ran a fixed
-50 epochs without early stopping and its best epoch was the last one, so these
-records do **not** show that it had converged. The noise MSE is also a weak
-indicator of sample quality.
+**Practical stopping evidence.** VAE selected epoch 90 and stopped at epoch 100. The separate DDPM continuation selected epoch 75 at EMA validation loss 0.0212010, then stopped at epoch 85 after ten epochs without an improvement greater than 0.0001. Epoch-85 loss 0.0211051 was slightly lower but did not clear that threshold. These are practical stopping criteria, not proof of a global optimum or of an unchanged generated distribution. See [convergence evidence](docs/CONVERGENCE_EVIDENCE.md).
+
+**Deployment transition:** run 4 / checkpoint SHA-256 `1b3950ce9a0a36b9fd50ccb7c4881762687ff15eaf95eb0b856f4a837d27e50d` is the selected and persisted DDPM. The last verified deployed model is still epoch-50 run 3; local switching changes are awaiting the student's push and hosted verification.
 
 ## Sample quality
 
@@ -61,13 +59,17 @@ been done.
 | Model | FID (95% interval), lower is better | Inception Score (95% interval) |
 |---|---|---|
 | VAE (run 2) | 21.2520 [20.6870, 21.8170] | 2.1072 [2.0866, 2.1277] |
-| DDPM, 50-step DDIM, EMA (run 3) | 5.0869 [4.8134, 5.3604] | 2.0813 [2.0621, 2.1006] |
+| Selected DDPM epoch 75, 50-step DDIM, EMA (run 4) | 4.1884 [3.9578, 4.4190] | 2.0758 [2.0574, 2.0942] |
 
-Measured with torch-fidelity using 10,000 generated and 10,000 official test images, fixed seeds, preprocessing and checkpoint hashes. Records are available for [VAE](docs/assets/evaluation_vae.json) and [DDPM](docs/assets/evaluation_ddpm.json). Emma persisted the results to runs 2 and 3. Intervals are point ± 1.96 × bootstrap standard deviation (200 FID, 1,000 IS resamples); they do not correct finite-sample bias or quantify training-seed variability. The DDPM values describe 50-step DDIM, not ancestral DDPM.
+Measured with torch-fidelity using 10,000 generated and 10,000 official test images, fixed seeds, preprocessing and checkpoint hashes. Records are available for [VAE](docs/assets/evaluation_vae.json) and [DDPM](docs/assets/evaluation_ddpm.json). Emma persisted these selected results to runs 2 and 4. The earlier epoch-50 run-3 results are preserved in [archived evaluation](docs/assets/evaluation_ddpm_epoch50.json). Intervals are point ± 1.96 × bootstrap standard deviation (200 FID, 1,000 IS resamples); they do not correct finite-sample bias or quantify training-seed variability. The DDPM values describe 50-step DDIM, not ancestral DDPM.
 
 Both metrics use an ImageNet-trained InceptionV3, far from 28x28 digits. IS is
 not digit accuracy and does not compare against MNIST. Both depend on sample
 count, and neither detects memorisation.
+
+## Sampling speed evidence
+
+The [historical matched CPU baseline](docs/assets/timing_cpu_per_image_epoch50.json) covers VAE run 2 and **epoch-50 DDPM run 3**, not selected run 4. Generation plus PNG encoding averaged 0.2078 and 246.0952 ms/image respectively (three eight-image trials, one warm-up, per-image mode; no loading/signing/database/network). Run 4 has no matched sampling-time measurement yet; preserve this distinction in conclusions.
 
 ## Intended use
 

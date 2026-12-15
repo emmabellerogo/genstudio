@@ -93,6 +93,25 @@ def build_registration(family: str, checkpoint: Path) -> dict:
         },
         "training_metrics": training_metrics,
     }
+    if family == "ddpm" and config.get("resumes"):
+        # Resume preserves the original config file. The finished metrics summary
+        # and explicit resume history describe the effective stopping settings.
+        hyperparameters["initial_training_settings"] = {
+            k: config[k] for k in ("max_epochs", "patience", "min_delta") if k in config
+        }
+        hyperparameters["resume_history"] = [
+            {k: item[k] for k in ("from_epoch", "max_epochs", "device") if k in item}
+            for item in config["resumes"]
+        ]
+        final_resume = config["resumes"][-1]
+        if "max_epochs" in final_resume:
+            hyperparameters["max_epochs"] = final_resume["max_epochs"]
+        stopping = summary.get("early_stopping") or {}
+        for key in ("patience", "min_delta"):
+            if key in stopping:
+                hyperparameters[key] = stopping[key]
+        training_metrics["stopped_early"] = summary.get("stopped_early")
+        training_metrics["early_stopping"] = stopping
     return {"model_family": family, "hyperparameters": hyperparameters, "training_duration": duration}
 
 

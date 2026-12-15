@@ -105,3 +105,25 @@ def test_query_helpers_filter_by_checkpoint(paths, monkeypatch):
     monkeypatch.setattr(db, "get_client", lambda: fake)
     row = build_registration("vae", paths["vae"])
     assert register(row, db) == (1, True) and register(row, db) == (1, False)
+
+
+def test_resumed_ddpm_uses_finished_stopping_settings_and_preserves_initial_config(paths):
+    folder = paths["ddpm"].parent
+    cfg = json.loads((folder / "config.json").read_text())
+    cfg.update(max_epochs=50, patience=0, min_delta=0.0,
+               resumes=[{"from_epoch": 50, "max_epochs": 60, "device": "mps"},
+                        {"from_epoch": 60, "max_epochs": 100, "device": "mps",
+                         "private_path": "/Users/private"}])
+    (folder / "config.json").write_text(json.dumps(cfg))
+    metrics = json.loads((folder / "metrics.json").read_text())
+    metrics["summary"].update(epochs_run=85, stopped_early=True,
+                              early_stopping={"patience": 10, "min_delta": 0.0001})
+    (folder / "metrics.json").write_text(json.dumps(metrics))
+    hyper = build_registration("ddpm", paths["ddpm"])["hyperparameters"]
+    assert hyper["max_epochs"] == 100
+    assert hyper["patience"] == 10 and hyper["min_delta"] == 0.0001
+    assert hyper["initial_training_settings"] == {"max_epochs": 50, "patience": 0, "min_delta": 0.0}
+    assert hyper["resume_history"][0]["from_epoch"] == 50
+    assert hyper["training_metrics"]["epochs_run"] == 85
+    assert hyper["training_metrics"]["stopped_early"] is True
+    assert "/Users/private" not in json.dumps(hyper)

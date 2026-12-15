@@ -34,3 +34,14 @@ Review and commit/push the exported evidence with the scripts/workflows only aft
 `Full model evaluation (manual)` is a workflow_dispatch job. It downloads MNIST and checksum-verified Inception weights, loads the committed checkpoints and generates/evaluates 10,000 images per model on CPU with the same 50-step DDIM protocol. It uploads JSON results for inspection; it never accesses Supabase. Bootstrap is disabled to bound runtime.
 
 It is capped at 180 minutes, has not been run, and CPU/Linux can differ from the original MPS results. The job produces independent results rather than asserting bitwise equality to Mac output. Its runtime and runner memory feasibility are unverified. Running it is a student choice and is not necessary to repeat the already-passing synthetic-fixture check.
+
+## Updating only the DDPM checkpoint
+
+Run 4 selects epoch 75 after the separate continuation stopped at epoch 85. The VAE evaluation is unchanged. Prepare a NEW evidence directory before replacing the current one:
+
+```bash
+.venv/bin/python scripts/reproduce_metrics.py export --source artifacts/evaluations/20261213T194250Z-0a1c2c --ddpm-source artifacts/evaluations/20261215T012133Z-328130 --output evaluation_evidence_next
+.venv/bin/python scripts/reproduce_metrics.py verify --evidence evaluation_evidence_next
+```
+
+Schema 2 keeps the exact reference feature statistics for each original extraction, verifies matching comparison protocols, and does not rerun image generation or Inception. Original reference pixels/protocol must match; retaining separate floating-point statistics avoids silently substituting one extraction's numerical values for another's. After verification, archive the old evidence under ignored artifacts and move the new directory into evaluation_evidence. Do not push the new checkpoint with the old evidence. Prior run/checkpoint results remain in Supabase and Git history.

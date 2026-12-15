@@ -1,0 +1,108 @@
+{
+  "created_at": "2026-12-13T04:23:36+00:00",
+  "conditions": {
+    "device": "cpu",
+    "mode": "per_image",
+    "n_images": 8,
+    "repeats": 3,
+    "warmup": 1,
+    "torch_threads": 4,
+    "torch_version": "2.4.1",
+    "platform": "Darwin arm64",
+    "includes": "generation (with transfer to CPU) and PNG encoding, reported separately",
+    "excludes": "model loading, signing, database, network, HTTP"
+  },
+  "models": {
+    "vae": {
+      "checkpoint_sha256": "072e077f6bb2187663d7fa592b72f0c29e56bfbf74a448ed51809345f2645ef5",
+      "sampler": {
+        "sampler": "vae_prior",
+        "weights": "model",
+        "label": "VAE decoder on N(0, I) prior draws"
+      },
+      "generation": {
+        "trials": 3,
+        "batch_seconds": {
+          "mean": 0.0005954026322190961,
+          "stdev": 5.015820315897726e-05,
+          "median": 0.0005728750256821513,
+          "min": 0.0005604579346254468,
+          "max": 0.00065287493634969
+        },
+        "ms_per_image": 0.07442532902738701,
+        "images_per_second": 13436.285913254349
+      },
+      "png_encoding": {
+        "trials": 3,
+        "batch_seconds": {
+          "mean": 0.0010669723463555176,
+          "stdev": 3.792185171102191e-05,
+          "median": 0.00106095802038908,
+          "min": 0.0010324170580133796,
+          "max": 0.0011075419606640935
+        },
+        "ms_per_image": 0.1333715432944397,
+        "images_per_second": 7497.8513054492805
+      },
+      "generation_plus_png": {
+        "trials": 3,
+        "batch_seconds": {
+          "mean": 0.0016623749785746138,
+          "stdev": 3.555520544221114e-05,
+          "median": 0.0016804169863462448,
+          "min": 0.0016214159550145268,
+          "max": 0.0016852919943630695
+        },
+        "ms_per_image": 0.20779687232182673,
+        "images_per_second": 4812.391971190229
+      }
+    },
+    "ddpm": {
+      "checkpoint_sha256": "157e452049fe9faa74176ea2f935b600e3ddaf3d737efe18ed73948b6a6f5ffa",
+      "sampler": {
+        "sampler": "ddim",
+        "steps": 50,
+        "eta": 0.0,
+        "clip_x0": true,
+        "weights": "ema",
+        "label": "DDPM-trained, DDIM sampling (50 steps, eta=0), EMA weights"
+      },
+      "generation": {
+        "trials": 3,
+        "batch_seconds": {
+          "mean": 1.9668284863388787,
+          "stdev": 0.18739131762381228,
+          "median": 1.864295959006995,
+          "min": 1.853077125037089,
+          "max": 2.183112374972552
+        },
+        "ms_per_image": 245.85356079235984,
+        "images_per_second": 4.067461934564244
+      },
+      "png_encoding": {
+        "trials": 3,
+        "batch_seconds": {
+          "mean": 0.0019331390115742881,
+          "stdev": 2.682447148847934e-05,
+          "median": 0.0019276250386610627,
+          "min": 0.0019094999879598618,
+          "max": 0.00196229200810194
+        },
+        "ms_per_image": 0.24164237644678602,
+        "images_per_second": 4138.346984930509
+      },
+      "generation_plus_png": {
+        "trials": 3,
+        "batch_seconds": {
+          "mean": 1.968761625350453,
+          "stdev": 0.18741628252250392,
+          "median": 1.8662054589949548,
+          "min": 1.85500475007575,
+          "max": 2.185074666980654
+        },
+        "ms_per_image": 246.09520316880662,
+        "images_per_second": 4.063468068957279
+      }
+    }
+  }
+}
