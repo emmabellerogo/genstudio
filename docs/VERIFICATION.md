@@ -1,6 +1,6 @@
 # Verification evidence and limits
 
-Updated December 14, 2026 (America/Phoenix). No tests, training, uploads, SQL or deployment were run while compiling this document. Evidence is attributed below. This is not a claim of exhaustive security, performance or rubric compliance.
+Updated December 16, 2026 (America/Phoenix). No tests, training, uploads, SQL or deployment were run while compiling this document. Evidence is attributed below. This is not a claim of exhaustive security, performance or rubric compliance.
 
 ## Completed evidence
 
@@ -27,6 +27,11 @@ Updated December 14, 2026 (America/Phoenix). No tests, training, uploads, SQL or
 | Selected DDPM run-4 registration and evaluation | Emma's registration/persistence outputs; existing selected evaluation JSON | Run 4; evaluation 128a9441-5bfa-461d-a0d4-09da17b4d08d promoted=true. FID 4.1884, IS 2.0758 with 10,000 images per set. Does not switch hosted checkpoint by itself |
 | Registration regression checks | Emma's supplied result | 11 passed. No tests rerun for documentation |
 | Hosted metric metadata | Emma's /metrics response and subsequent confirmation | History readable; float rounding prevented metadata linkage, fixed in code; Emma reported warning gone after deployment |
+| Cached-metric reproduction (local) | User-confirmed | Passed for both models. Recomputes point metrics from cached outputs; no image regeneration or intervals |
+| Selected-model commit and push | User-confirmed; local `main` matches `origin/main` | Commit `4225ce5` holds the selected checkpoint, configuration and evidence |
+| GitHub CI run #4, commit `4225ce5` | User-confirmed | `tests`, `fidelity-fixture` and `reported-model-metrics` succeeded, with Node.js warnings. Does not cover changes made after that commit |
+| Render deployment after the push | User-confirmed | Deployed successfully, including official MNIST and pinned Inception assets. Does not establish which checkpoint is served |
+| Hosted evaluator smoke attempt (both families, 32 images each, bootstrap 0, FID bootstrap 0) | User-confirmed | **Failed to complete:** accepted, then Render reported "Ran out of memory (used over 512MB)"; restart erased the job record. No hosted result |
 
 ## Evidence included in the repository
 
@@ -49,21 +54,16 @@ The VAE and **historical epoch-50 DDPM checkpoint** were measured on the same lo
 - A measured cold-start duration, actual post-outage recovery without reload, and deployed latency distributions were not captured. The rubric requires graceful startup behavior, not a new benchmarking campaign.
 - The hosted 32-per-model side-by-side Evaluation gallery has code but no supplied successful result yet. Existing saved galleries meet the sample count; presenting them together remains a UI/submission check.
 - Full original PNG comparison in hosted Sample Audit has not been demonstrated.
-- Actual metric reproduction in CI is being prepared; existing successful fixture CI is not that evidence.
-- The evaluator was disabled on the deployed service at the last verified configuration. New evaluator changes require user execution/deployment before claiming this requirement complete.
-- The engineering/ethical/worldview report is written in README with AI assistance disclosed; contribution evidence is in CONTRIBUTIONS.md. The individual video is not yet recorded. New CI reproduction and protected hosted evaluation remain unverified.
+- **The hosted evaluator has not completed** (memory failure above).
+- Which DDPM checkpoint the deployed service returns has not been checked since the run-4 deployment. The hosted sampling, interpolation, reconstruction, animation and audit observations above predate it.
+- The engineering/ethical/worldview report is written in README with AI assistance disclosed; contribution evidence is in CONTRIBUTIONS.md. The individual video is not yet recorded.
 - Individual-submission permission and any additional course AI policy have not been supplied.
 
-## New Target work (not executed yet)
+## Prepared, not executed (December 16, 2026)
 
-The main Codex agent added a metric comparison table and denoising-step slider. Its focused tests are prepared but not run. A separate agent is preparing compact actual-model metric evidence export and CI reproduction; another prepared opt-in backend evaluation asset provisioning and bounded settings. No new hosted evaluator success or CI reproduction run has been supplied. See [convergence evidence](CONVERGENCE_EVIDENCE.md) and [deployment instructions](DEPLOYMENT.md).
+Test-split-only MNIST loading in the evaluator, image generation before Inception is loaded, Inception release before metric calculation, focused mocked tests and `scripts/hosted_smoke.py` (a standard-library client for a bounded smoke run that never persists). None of this has been run, committed, deployed or covered by CI, and no claim is made that the hosted job will fit in 512 MB.
 
-- Emma supplied 35 passing focused checks (3 warnings) for UI comparison, CI evidence guards, hosted evaluator configuration and evaluation behavior. The evidence exporter and new CI workflow have not yet been executed.
+## Earlier preparation checks supplied by Emma
 
-## Selected-model transition — December 14, 2026
-
-Local `models/ddpm/best.pt`, hash verification and Render run ID are being switched to the epoch-75/run-4 checkpoint. The last verified hosted service remains epoch-50/run-3 until Emma pushes and verifies readiness/sampling. CI evidence for the earlier checkpoint is historical; new selected-model evidence export/reproduction and hosted evaluation are not yet verified. VAE identity and evaluation are unchanged.
-
-## Selected run-4 preparation verified locally by Emma
-
-Emma supplied 11 passing registration checks and 3 passing CI-exporter checks. Run 4 registration and evaluation persistence succeeded. The mixed-source exporter produced 139.3 MB of compact evidence, and its verifier reproduced VAE FID21.25198603/IS2.10716939 and epoch-75 DDPM FID4.18840796/IS2.07576410. The verified evidence is installed in evaluation_evidence; the prior version is preserved under ignored artifacts. This verifies cached point-metric recomputation only. New GitHub CI and the served run-4 switch still require the student's push/deployment evidence.
+- 35 passing focused checks (3 warnings) for UI comparison, CI evidence guards, hosted evaluator configuration and evaluation behavior (before commit `e7da3ad`).
+- Before commit `4225ce5`: 11 passing registration checks and 3 passing CI-exporter checks. Run 4 registration and evaluation persistence succeeded. The mixed-source exporter produced 139.3 MB of compact evidence, and its verifier reproduced VAE FID21.25198603/IS2.10716939 and epoch-75 DDPM FID4.18840796/IS2.07576410. The verified evidence is committed in `evaluation_evidence`; the prior version is preserved under ignored artifacts.

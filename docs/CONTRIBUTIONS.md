@@ -10,7 +10,8 @@
 - Directed bounded AI coding tasks and reviewed reported results before continuing.
 - Ran full VAE CPU training and full DDPM MPS training, generated artifacts, and supplied galleries for review.
 - Ran actual Supabase audit and real-model end-to-end checks and supplied their results.
-- Registered both trained checkpoints and persisted the final evaluation records to runs 2 and 3.
+- Registered the trained checkpoints and persisted the final evaluation records to runs 2 and 3; then continued DDPM training to epoch 85, registered the selected epoch-75 checkpoint as run 4 and persisted its evaluation.
+- Committed and pushed the selected checkpoint and evidence (`4225ce5`), confirmed its successful CI run and Render deployment, and attempted a hosted smoke evaluation that ran out of memory.
 - Configured Render and Streamlit secrets/deployments, supplied readiness output, and exercised hosted sampling, interpolation, reconstruction, animation and audit verification.
 - Ran the targeted float-rounding regression checks and supplied green GitHub CI results.
 
@@ -25,9 +26,10 @@
 | DDPM model and training | Claude implementation; Emma full training and image review | Done; convergence claim remains limited |
 | Schema and atomic logging | Claude implementation; Emma SQL and live checks; Codex reviews/fixes | Done for verified used paths |
 | Provenance and API | Claude implementation; Emma key/service setup and real checks | Done for demonstrated flows |
-| Evaluation/speed | Claude implementation/execution; Emma persistence; Codex review | Final results saved; CI reproduction work pending |
-| Streamlit UI | Claude implementation; Emma deployed checks; Codex targeted fixes | Hosted flows demonstrated; new edits need confirmation |
-| CI | Claude implementation; Emma push/results; Codex Target extension | Two existing green pushes; reproduction extension unverified |
+| Evaluation/speed | Claude implementation/execution; Emma persistence; Codex review | Final results saved for runs 2/4; no matched run-4 timing |
+| Hosted evaluator on Render | AI implementation and prepared memory changes; Emma configuration and smoke attempt | Not completed: out of memory; prepared changes not executed |
+| Streamlit UI | Claude implementation; Emma deployed checks; Codex targeted fixes | Hosted flows demonstrated before the run-4 deployment; current comparison gallery not verified |
+| CI | Claude implementation; Emma push/results; Codex Target extension | Run #4 for `4225ce5` succeeded, including metric reproduction; prepared changes need a new run |
 | Documentation/AI disclosure | Claude/Codex assistance; Emma responsible for submission | In progress |
 | Engineering/ethical/worldview report | AI-assisted evidence-based report in README; Emma responsible for the submitted work | Written; AI assistance disclosed |
 | Individual 3–5-minute video | Emma recording and explanation | Pending |

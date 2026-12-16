@@ -193,7 +193,7 @@ early, and samples have to be inspected as well.
 The noise prediction also points towards cleaner images:
 ∇ log q(x_t|x_0) = −ε/√(1−ᾱ_t) (the score).
 
-Selected checkpoint: validation MSE 0.02157 (EMA weights). Predicting zero would
+Selected checkpoint (epoch 75, run 4): validation MSE 0.02120 (EMA weights). Predicting zero would
 score about 1.
 
 ## 5. Sampling as implemented

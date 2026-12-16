@@ -15,7 +15,8 @@ def prepare() -> None:
     from api.mnist_data import load_mnist
 
     download_weights(evaluation.weights_path())  # pinned official release SHA-256
-    # The current loader reads both official archives; provision its expected cache.
+    # The evaluator reads only the test split, but torchvision requires all four
+    # official raw files to be present before it will open either split.
     _, test = load_mnist(download=True)
     if len(test) != evaluation.TEST_SET_SIZE:
         raise evaluation.EvaluationError("official MNIST test count differs from the protocol")

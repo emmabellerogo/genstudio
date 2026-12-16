@@ -19,6 +19,7 @@ extracts once and keeps, so the bootstrap never re-runs Inception.
 from __future__ import annotations
 
 import copy
+import gc
 import hashlib
 import json
 import math
@@ -155,10 +156,10 @@ def reference_images(test_dataset, indices: list[int]) -> torch.Tensor:
 
 def load_test_dataset():
     """The official MNIST test set from the local cache. Never downloads."""
-    from api.mnist_data import load_mnist
+    from api.mnist_data import load_mnist_test
 
     try:
-        return load_mnist(download=False)[1]
+        return load_mnist_test()
     except RuntimeError:
         raise EvaluationError("MNIST is not cached; run: python -m api.mnist_data") from None
 
@@ -450,10 +451,15 @@ def run_evaluation(
     ``models`` are ``model_registry.LoadedModel``-like (family, run_id,
     checkpoint_sha256, nets, schedule). Cached features stay under ``out_dir``
     (git-ignored); nothing is written to the database.
+
+    To limit peak memory, all images are generated first, then all features are
+    extracted, then all metrics are computed. An extractor loaded here is not in
+    memory during either the first or the last of those stages.
     """
     require_device(settings.generation_device)
-    if extractor is None:
-        extractor = load_extractor(settings.feature_device)
+    owns_extractor = extractor is None
+    if owns_extractor:
+        require_device(settings.feature_device)  # fail before the slow generation
     if test_dataset is None:
         test_dataset = load_test_dataset()
 
@@ -464,29 +470,45 @@ def run_evaluation(
     indices = select_reference_indices(settings.n_samples, settings.reference_seed)
     reference = reference_images(test_dataset, indices)
     (folder / "reference_indices.json").write_text(json.dumps(indices))
+
+    generated = []  # (uint8 images, seconds), in the order of ``models``
+    for model in models:
+        progress(f"{model.family}: generating {settings.n_samples} images")
+        started = time.perf_counter()
+        images = to_uint8_rgb(generate_images(model, settings, check))
+        generated.append((images, time.perf_counter() - started))
+
+    if owns_extractor:
+        extractor = load_extractor(settings.feature_device)
     progress(f"reference: {len(indices)} test images; extracting features")
     started = time.perf_counter()
     ref_pool, ref_logits = extract_features(
         extractor, reference, settings.feature_batch, settings.feature_device, check
     )
     reference_seconds = time.perf_counter() - started
-    reference_is, _ = compute_isc(ref_logits, settings.isc_splits)
     protocol = build_protocol(settings, indices, tensor_sha256(reference))
+    del reference
 
-    records = []
+    extracted = []
     for model in models:
-        progress(f"{model.family}: generating {settings.n_samples} images")
-        started = time.perf_counter()
-        images = to_uint8_rgb(generate_images(model, settings, check))
-        generation_seconds = time.perf_counter() - started
-
+        images, generation_seconds = generated.pop(0)  # released once its features exist
         progress(f"{model.family}: extracting features")
         started = time.perf_counter()
         pool, logits = extract_features(extractor, images, settings.feature_batch, settings.feature_device, check)
         feature_seconds = time.perf_counter() - started
         np.savez(folder / f"features_{model.family}.npz", reference_pool=ref_pool.numpy(),
                  reference_logits=ref_logits.numpy(), pool=pool.numpy(), logits=logits.numpy())
+        extracted.append((model, pool, logits, tensor_sha256(images), generation_seconds, feature_seconds))
+        del images
 
+    # Inception is no longer needed; the FID matrices must not sit on top of it.
+    extractor = None
+    if owns_extractor:
+        gc.collect()
+
+    reference_is, _ = compute_isc(ref_logits, settings.isc_splits)
+    records = []
+    for model, pool, logits, pixels_sha256, generation_seconds, feature_seconds in extracted:
         progress(f"{model.family}: metrics and bootstrap")
         check()
         started = time.perf_counter()
@@ -521,7 +543,7 @@ def run_evaluation(
                 "inception_score": {"value": inception, "split_std": split_std, "interval": is_interval},
                 "reference_inception_score": reference_is,
             },
-            "generated_pixels_sha256": tensor_sha256(images),
+            "generated_pixels_sha256": pixels_sha256,
             "seconds": {
                 "reference_features": reference_seconds, "generation": generation_seconds,
                 "features": feature_seconds, "point_metrics": point_seconds,

@@ -30,11 +30,15 @@ GitHub: [emmabellerogo/genstudio](https://github.com/emmabellerogo/genstudio).
 
 Each model generated 10,000 images, compared with the same 10,000 official MNIST test images using torch-fidelity. Sampling is VAE prior decoding versus the DDPM-trained model's **50-step DDIM, eta 0, EMA** sampler. These are final measured values, not 64-image smoke results. The 95% intervals use a normal approximation from bootstrap standard errors (200 FID and 1,000 IS resamples). They describe resampling variability, not retraining uncertainty or ImageNet-to-MNIST domain mismatch. FID bootstrap means shifted upward; these point-centered approximate intervals are not bias-corrected and must not be presented as full population uncertainty.
 
-Emma persisted the VAE evaluation to run **2** and the selected epoch-75 DDPM evaluation to run **4**, supplying successful output. **Deployment transition:** the last verified hosted service still serves epoch-50 DDPM run **3**; the selected run-4 checkpoint/configuration changes are prepared locally for Emma to push and verify. The hosted Evaluation metadata warning was fixed earlier for runs 2/3. Run-4 persistence alone does not switch the deployed model. [Original VAE evaluation record](docs/assets/evaluation_vae.json), [selected DDPM record](docs/assets/evaluation_ddpm.json), and [historical epoch-50 local timing record](docs/assets/timing_cpu_per_image_epoch50.json) preserve the measurement protocol. Original local records have null run IDs; the persistence helper bound each to its registered checkpoint, as recorded in [verification evidence](docs/VERIFICATION.md).
+Emma persisted the VAE evaluation to run **2** and the selected epoch-75 DDPM evaluation to run **4**, supplying successful output. **Deployment status:** the selected run-4 checkpoint, configuration and evidence were committed and pushed (commit `4225ce5`), and Render then deployed successfully, including the official MNIST and pinned Inception assets. Which checkpoint the hosted service actually returns has **not** been checked since; the last verified hosted DDPM sample came from epoch-50 run **3**. The hosted Evaluation metadata warning was fixed earlier for runs 2/3. [Original VAE evaluation record](docs/assets/evaluation_vae.json), [selected DDPM record](docs/assets/evaluation_ddpm.json), and [historical epoch-50 local timing record](docs/assets/timing_cpu_per_image_epoch50.json) preserve the measurement protocol. Original local records have null run IDs; the persistence helper bound each to its registered checkpoint, as recorded in [verification evidence](docs/VERIFICATION.md).
 
 The **historical epoch-50** timing baseline on the same local CPU averaged **0.208 ms/image for VAE** and **246.095 ms/image for DDPM run 3**, including PNG encoding, after one warm-up and three trials of eight images. It excludes loading, signing, database, HTTP and browser time and is **not Render latency**. It shows VAE sampling was much faster for those exact checkpoints/settings. **Selected epoch-75 run 4 has no matched timing measurement yet**; the old timing must not be attached to it. Run 4 has lower FID than VAE; close IS values do not establish digit accuracy or overall superiority.
 
-Emma supplied screenshots/results for hosted VAE sampling, interpolation, DDPM sampling and an animation panel, reconstruction, and trusted-key Sample Audit verification. Hosted cold-start recovery and a 32-per-model Evaluation comparison gallery are still not independently demonstrated. The full PNG was not uploaded for the displayed audit verification. Two CI push runs were reported green; see [evidence and limits](docs/VERIFICATION.md).
+Emma supplied screenshots/results for hosted VAE sampling, interpolation, DDPM sampling and an animation panel, reconstruction, and trusted-key Sample Audit verification (before the run-4 deployment). Hosted cold-start recovery and a 32-per-model Evaluation comparison gallery are still not independently demonstrated. The full PNG was not uploaded for the displayed audit verification.
+
+**CI:** run #4 for commit `4225ce5` succeeded, including the `tests`, `fidelity-fixture` and `reported-model-metrics` jobs (the run showed Node.js warnings). The last job recomputes the reported point FID/IS from cached model outputs; local cached-metric reproduction also passed for both models.
+
+**Hosted evaluator: not completed.** An authenticated smoke evaluation (both families, 32 images each, both bootstrap counts 0) was accepted, then Render reported `Ran out of memory (used over 512MB)`. The restart erased the job record, so there is no hosted result. Memory-reduction changes are [prepared but not executed](#persistence-and-the-api). See [evidence and limits](docs/VERIFICATION.md).
 
 ## Documents
 
@@ -244,7 +248,7 @@ trajectory). Pure torch; no FastAPI or Supabase. Reuses the seeded loaders in
   Compare galleries across checkpoints (digit-like strokes, diversity, no collapse or
   noise speckle), then decide whether to stop, extend with `--resume`, or change settings.
   Checkpoint selection never uses the official test set.
-- **Recorded runtime:** the submitted DDPM ran 50 MPS epochs in about 5,035 seconds (84 minutes). This is local training time, not serving latency, and is not a device-controlled comparison with CPU VAE training.
+- **Recorded runtime:** the original 50 MPS epochs (run 3) took about 5,035 seconds (84 minutes); including the continuation to epoch 85, from which run 4 was selected, the cumulative record is about 10,707 seconds. This is local training time, not serving latency, and is not a device-controlled comparison with CPU VAE training.
 
 All commands run from the repo root.
 
@@ -270,7 +274,7 @@ on every image. They are **not** the final model.
 
 **3. Full training (resumable; adjust `--max-epochs` after benchmarking):**
 
-**Selected model:** a separate continuation copy resumed from epoch 50, reached epoch 85 and stopped with patience 10 / minimum improvement 0.0001. It selected epoch 75 (run 4), with cumulative recorded training time about 10,707 seconds. This supports a practical validation stopping criterion, not proof of a global optimum or an unchanged generated distribution. The last verified deployment remains run 3 until the user pushes and checks the switch. The command below is the original provisional plan, not the recorded continuation.
+**Selected model:** a separate continuation copy resumed from epoch 50, reached epoch 85 and stopped with patience 10 / minimum improvement 0.0001. It selected epoch 75 (run 4), with cumulative recorded training time about 10,707 seconds. This supports a practical validation stopping criterion, not proof of a global optimum or an unchanged generated distribution. The run-4 switch is pushed and Render deployed it successfully, but the served checkpoint has not been checked. The command below is the original provisional plan, not the recorded continuation.
 
 ```bash
 .venv/bin/python -m api.train_mnist_ddpm --run-name full --device cpu \
@@ -404,6 +408,7 @@ be a `runs` row whose `model_family` matches the manifest.
 |---|---|---|
 | Live audit check (`tests/test_live_audit.py`), run by Emma on the project Supabase database, recorded 2026-12-12 | Real Supabase REST API and Postgres | **4 passed, 1 warning** |
 | Offline suite (plain `pytest`), run 2026-12-13 | Python code with a mocked database; **not** the SQL; Claude-reported integrated result | 251 passed, 7 skipped |
+| GitHub CI run #4, commit `4225ce5` (user-confirmed) | Offline tests, synthetic torch-fidelity fixture, cached model-metric reproduction; opt-in live database checks are not part of CI | All jobs succeeded |
 
 The live check passed only after the `runs` grants now in
 `004_runs_service_role_grants.sql` were applied by hand. It has not been run
@@ -624,13 +629,14 @@ GENSTUDIO_LIVE_E2E=1 .venv/bin/python -m pytest tests/test_live_e2e.py -v -s
 The template round-trip test also writes to Supabase and now needs
 `GENSTUDIO_LIVE_ROUNDTRIP=1`.
 
-**Not done yet.** The full 10,000-image FID/IS run and its persistence; getting
-the git-ignored checkpoints onto Render; checking memory and speed on the Render
-free tier.
+**Not done yet.** A completed hosted evaluation on the Render free tier (see
+[Persistence and the API](#persistence-and-the-api)), a check of which DDPM
+checkpoint the deployed service returns, and hosted speed measurements.
 
 ## FID / Inception Score and sampling speed
 
-No final results yet: only smoke runs (64 images) have been made.
+Full 10,000-image results for VAE run 2 and DDPM run 4 are complete and persisted
+([recorded results](#recorded-results-and-verification)).
 
 ### Protocol
 
@@ -740,13 +746,23 @@ FID/IS columns; earlier evaluations remain in history.
 `GENSTUDIO_ENABLE_EVALUATION_PERSIST=true`. One job runs at a time, holds the
 generation slot (sampling returns 429), stops at `GENSTUDIO_EVAL_TIMEOUT_SECONDS`
 (default 3 h, checked between batches) and lives in one process's memory, so **a
-restart loses it**. It needs the weights and MNIST already on disk and will not
-fit Render's free tier; use the CLI locally.
+restart loses it**. It needs the weights and MNIST already on disk. Full
+evaluations were run locally with the CLI.
+
+**Hosted result: memory failure.** A 32-image-per-model smoke job was accepted on
+the free instance, which then ran out of memory (over 512 MB) and restarted; the
+job record was lost. **Prepared, not executed:** load only the MNIST test split in
+the evaluator, generate images before loading Inception, release Inception before
+metric calculation, add focused mocked tests, and add
+`scripts/hosted_smoke.py`, a standard-library client for one bounded smoke run
+that never persists. As of December 16, 2026 they had not been run or deployed and were not covered by
+CI run #4, and there was no evidence that the job will then fit in 512 MB. A paid plan is not
+an option for this project.
 
 ### CI
 
 `.github/workflows/ci.yml` runs the offline tests, plus **real** torch-fidelity on
-a fixed synthetic fixture (`tests/test_live_fidelity.py`). The synthetic fixture job alone does **not** reproduce reported model metrics. Target-level model-metric reproduction is being added separately; its code and artifact export must be reviewed, run and pushed before a successful Actions result can be claimed.
+a fixed synthetic fixture (`tests/test_live_fidelity.py`). The synthetic fixture job alone does **not** reproduce reported model metrics. A separate `reported-model-metrics` job recomputes the reported VAE and DDPM point FID/IS from committed cached evidence ([method and limits](docs/CI_REPRODUCTION.md)). All three jobs succeeded in CI run #4 for commit `4225ce5`; changes made after that commit need a new run.
 
 ## Engineering report
 
@@ -768,7 +784,7 @@ Final evaluation used torch-fidelity with 10,000 generated images per model and 
 
 The recorded intervals use bootstrap standard errors: 200 FID and 1,000 IS resamples. FID intervals are approximately [20.6870,21.8170] and [3.9578,4.4190]; IS intervals are [2.0866,2.1277] and [2.0574,2.0942]. They are normal approximations centered on the observed statistic, not bias-corrected intervals. FID bootstrap means shifted upward, so these intervals should not be interpreted as complete uncertainty about a population distance. They omit retraining and domain uncertainty.
 
-A historical matched CPU timing used one warm-up and three trials of eight images. Generation plus PNG encoding averaged 0.2078 milliseconds per VAE image and 246.0952 milliseconds for epoch-50 DDPM run three, favoring the single-pass VAE. This is not a speed measurement of selected epoch-75 run four. Signing, database, HTTP, loading and browser time were excluded; these are not Render measurements. Run-four evaluation was persisted, but the last verified deployment still serves run three until its checkpoint/configuration switch is pushed and verified.
+A historical matched CPU timing used one warm-up and three trials of eight images. Generation plus PNG encoding averaged 0.2078 milliseconds per VAE image and 246.0952 milliseconds for epoch-50 DDPM run three, favoring the single-pass VAE. This is not a speed measurement of selected epoch-75 run four. Signing, database, HTTP, loading and browser time were excluded; these are not Render measurements. The run-four switch was pushed and deployed, but the served checkpoint has not been checked. A hosted 32-image-per-model evaluator smoke run exceeded the 512 MB memory limit and did not complete.
 
 ### Ethical reflection and worldview
 

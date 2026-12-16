@@ -47,6 +47,24 @@ def test_import_and_loading_do_not_download(mnist_root, tmp_path):
     assert (len(train), len(test)) == (N_TRAIN, N_TEST)
 
 
+def test_test_only_loader_builds_just_the_official_test_split(mnist_root, tmp_path, monkeypatch):
+    built, real = [], md.datasets.MNIST
+
+    def spy(*args, **kwargs):
+        built.append((kwargs.get("train"), kwargs.get("download")))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(md.datasets, "MNIST", spy)
+    test = md.load_mnist_test(mnist_root)
+    assert built == [(False, False)]  # the training set is never constructed
+    assert len(test) == N_TEST
+    x, _ = test[3]
+    assert tuple(x.shape) == (1, 28, 28) and str(x.dtype) == "torch.float32"
+    assert int(round(x[0, 0, 0].item() * 255)) == 3  # the t10k marker, in order
+    with pytest.raises(RuntimeError):
+        md.load_mnist_test(tmp_path / "empty")
+
+
 def test_split_is_reproducible_and_seed_dependent(mnist_root):
     train, _ = md.load_mnist(mnist_root)
     a_tr, a_va = md.split_train_val(train, val_size=10, seed=7)

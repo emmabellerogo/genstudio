@@ -19,7 +19,7 @@ This writes `evaluation_evidence/`: the original evaluation JSON records, a shar
 
 Export does not generate images, extract features, train, contact Supabase, or change persisted metrics. Verify performs two 2048-dimensional FID matrix calculations and two IS calculations. It does not download weights, run inference, or rerun bootstrap intervals.
 
-Review and commit/push the exported evidence with the scripts/workflows only after local verification passes. Otherwise the new workflow intentionally fails with an actionable missing-evidence message. No successful run of these new workflows is claimed until the student provides it.
+Review and commit/push the exported evidence with the scripts/workflows only after local verification passes. Otherwise the new workflow intentionally fails with an actionable missing-evidence message. The evidence is committed, and the user confirmed that CI run #4 for commit `4225ce5` succeeded, including `reported-model-metrics`, `tests` and `fidelity-fixture` (with Node.js warnings). That run does not cover changes made after that commit, which need a new run. The manual full-model workflow below is separate.
 
 ## Integrity, numerical limits and evidence scope
 
@@ -37,7 +37,7 @@ It is capped at 180 minutes, has not been run, and CPU/Linux can differ from the
 
 ## Updating only the DDPM checkpoint
 
-Run 4 selects epoch 75 after the separate continuation stopped at epoch 85. The VAE evaluation is unchanged. Prepare a NEW evidence directory before replacing the current one:
+Run 4 selects epoch 75 after the separate continuation stopped at epoch 85. The VAE evaluation is unchanged. This update has been done and committed; the commands record how. A NEW evidence directory was prepared before replacing the previous one:
 
 ```bash
 .venv/bin/python scripts/reproduce_metrics.py export --source artifacts/evaluations/20261213T194250Z-0a1c2c --ddpm-source artifacts/evaluations/20261215T012133Z-328130 --output evaluation_evidence_next

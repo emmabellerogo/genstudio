@@ -6,7 +6,9 @@ import copy
 import json
 import threading
 import time
+import weakref
 
+import numpy as np
 import pytest
 import torch
 
@@ -190,6 +192,101 @@ def test_weights_must_exist_and_match_the_pinned_hash(tmp_path):
     (tmp_path / "wrong.pth").write_bytes(b"not the weights")
     with pytest.raises(EvaluationError, match="SHA-256"):
         evaluation.verify_weights(tmp_path / "wrong.pth")
+
+
+# ------------------------------------------------------------- memory footprint
+def test_self_loaded_extractor_is_loaded_late_and_released_before_metrics(models, tmp_path, monkeypatch):
+    events, refs, held_during_metrics = [], [], []
+
+    class TrackedExtractor(FakeExtractor):
+        def __init__(self):
+            super().__init__()
+            self.cycle = self  # reference counting alone cannot free it: needs gc.collect
+
+        def __call__(self, batch):
+            events.append("extract")
+            return super().__call__(batch)
+
+    def load(device, path=None):
+        events.append("load")
+        extractor = TrackedExtractor()
+        refs.append(weakref.ref(extractor))  # weak only: the test must not keep it alive
+        return extractor
+
+    def spy(name, event):
+        real = getattr(evaluation, name)
+
+        def wrapper(*args, **kwargs):
+            if event == "metric":
+                held_during_metrics.append(any(ref() is not None for ref in refs))
+            events.append(event)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(evaluation, name, wrapper)
+
+    monkeypatch.setattr(evaluation, "load_extractor", load)
+    monkeypatch.setattr(evaluation, "load_test_dataset", FakeTestSet)
+    spy("generate_batch", "generate")
+    spy("compute_fid", "metric")
+    spy("compute_isc", "metric")
+
+    evaluation.run_evaluation(models, small(), out_dir=tmp_path / "eval")
+
+    assert events.count("load") == 1
+    loaded, first_metric = events.index("load"), events.index("metric")
+    # 24 samples in batches of 10, for both models, all before InceptionV3 exists
+    assert events[:loaded] == ["generate"] * 6
+    assert "generate" not in events[loaded:]
+    # reference + two generated sets in batches of 7, all before any metric
+    assert events[loaded + 1 : first_metric] == ["extract"] * 12
+    assert "extract" not in events[first_metric:]
+    assert held_during_metrics and not any(held_during_metrics)
+
+
+def test_self_loaded_and_injected_extractors_give_identical_results(models, tmp_path, monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("a supplied extractor must be used")
+
+    monkeypatch.setattr(evaluation, "load_extractor", unexpected)
+    injected = run(models, tmp_path / "injected")
+    monkeypatch.setattr(evaluation, "load_extractor", lambda device, path=None: FakeExtractor())
+    loaded = evaluation.run_evaluation(
+        models, small(), test_dataset=FakeTestSet(), out_dir=tmp_path / "loaded" / "eval"
+    )
+
+    def stable(record):
+        return {k: v for k, v in record.items() if k not in ("evaluation_id", "created_at", "seconds")}
+
+    assert [stable(r) for r in loaded] == [stable(r) for r in injected]
+    for family in ("vae", "ddpm"):
+        a, b = (
+            next((tmp_path / name / "eval").glob(f"*/features_{family}.npz")) for name in ("injected", "loaded")
+        )
+        with np.load(a) as left, np.load(b) as right:
+            assert sorted(left.files) == sorted(right.files)
+            for key in left.files:
+                assert np.array_equal(left[key], right[key]), (family, key)
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_evaluation_constructs_only_the_test_split(monkeypatch, cached):
+    from api import mnist_data
+
+    built, dataset = [], object()
+
+    def fake_mnist(root, train, download, transform=None):
+        built.append((train, download))
+        if not cached:
+            raise RuntimeError("Dataset not found")
+        return dataset
+
+    monkeypatch.setattr(mnist_data.datasets, "MNIST", fake_mnist)
+    if cached:
+        assert evaluation.load_test_dataset() is dataset
+    else:
+        with pytest.raises(EvaluationError, match="not cached"):
+            evaluation.load_test_dataset()
+    assert built == [(False, False)]
 
 
 # -------------------------------------------------------------------- timing

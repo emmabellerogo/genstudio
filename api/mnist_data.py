@@ -46,6 +46,15 @@ def load_mnist(
     return train, test
 
 
+def load_mnist_test(root: Path | str = DEFAULT_DATA_DIR) -> Dataset:
+    """Return only the official test split from the cache; never downloads.
+
+    The training images are not read into memory. torchvision still requires all
+    four official raw files to exist, and raises ``RuntimeError`` otherwise.
+    """
+    return datasets.MNIST(str(root), train=False, download=False, transform=transforms.ToTensor())
+
+
 def split_train_val(
     dataset: Dataset, val_size: int = DEFAULT_VAL_SIZE, seed: int = DEFAULT_SEED
 ) -> Tuple[Subset, Subset]:

@@ -40,7 +40,7 @@ grayscale targets, so they are not comparable with binarised-MNIST results.
 
 **Practical stopping evidence.** VAE selected epoch 90 and stopped at epoch 100. The separate DDPM continuation selected epoch 75 at EMA validation loss 0.0212010, then stopped at epoch 85 after ten epochs without an improvement greater than 0.0001. Epoch-85 loss 0.0211051 was slightly lower but did not clear that threshold. These are practical stopping criteria, not proof of a global optimum or of an unchanged generated distribution. See [convergence evidence](docs/CONVERGENCE_EVIDENCE.md).
 
-**Deployment transition:** run 4 / checkpoint SHA-256 `1b3950ce9a0a36b9fd50ccb7c4881762687ff15eaf95eb0b856f4a837d27e50d` is the selected and persisted DDPM. The last verified deployed model is still epoch-50 run 3; local switching changes are awaiting the student's push and hosted verification.
+**Deployment status:** run 4 / checkpoint SHA-256 `1b3950ce9a0a36b9fd50ccb7c4881762687ff15eaf95eb0b856f4a837d27e50d` is the selected and persisted DDPM. It was committed and pushed (commit `4225ce5`) and Render deployed successfully, but the checkpoint the hosted service returns has not been checked; the last verified hosted sample was epoch-50 run 3. A hosted evaluator smoke run ran out of memory (over 512 MB) and did not complete.
 
 ## Sample quality
 

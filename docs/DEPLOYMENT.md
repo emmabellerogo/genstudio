@@ -52,23 +52,33 @@ PROVENANCE_PUBLIC_KEY = """
 Generate a few samples on both sampling tabs, open one in Sample Audit and confirm
 it says the signature is verified. Then add the URLs to the README.
 
-## Protected evaluator on Render — operator action still required
+## Protected evaluator on Render — hosted run not yet completed
 
-The brief requires an evaluator behind FastAPI on Render. The deployed service
-has the routes, but evaluation remains disabled until the operator enables it
-and provisions its assets. The existing local results do not prove hosted
-computation works. No hosting plan has been changed by these files.
+The brief requires an evaluator behind FastAPI on Render. Render deployed
+successfully with the official MNIST and pinned Inception assets, and an
+authenticated smoke evaluation (both families, 32 images each, `bootstrap=0`,
+`fid_bootstrap=0`) was accepted. Render then reported
+`Ran out of memory (used over 512MB)`. The restart erased the job record, so
+**the hosted evaluator has not completed**. The existing local results do not
+prove hosted computation works.
 
-**Resource decision first.** The completed 10,000-image evaluation used about
-1.36 GB maximum resident memory on the Mac. That measurement is not a Linux
-memory guarantee. The present free instance cannot be assumed to fit the full
-job. Small feature batches reduce activation memory but even a 32-image smoke
-job loads the entire Inception model. Do not claim a smoke cap guarantees the
-current instance is sufficient. Select adequate available memory in Render, or
-keep this limitation explicit; the code does not authorize spending or change
-the plan.
+**Memory limit.** The completed local 10,000-image evaluation used about
+1.36 GB maximum resident memory on the Mac (not a Linux measurement). A paid
+plan is not an option. Changes intended to lower hosted memory use are
+**prepared, not executed**: test-split-only MNIST loading in the evaluator,
+generating images before Inception is loaded, releasing Inception before metric
+calculation, and focused mocked tests. There is no evidence yet that the job
+will fit in 512 MB.
 
-To enable a protected hosted smoke check after that decision:
+**Next attempt (after committing, pushing, a new CI run and a successful
+deploy).** `python3 scripts/hosted_smoke.py --expect-sha <deployed commit>` is a
+prepared, not yet executed, standard-library client. It reads the token from a
+hidden prompt, starts or resumes one 32-image smoke job, checks the returned
+checkpoint hashes against `models/SHA256SUMS`, saves the result under
+`artifacts/hosted_smoke/`, and never calls the persist route. If the job
+disappears, check Render Events for the memory message before retrying.
+
+Settings required for a protected hosted smoke check:
 
 1. In Render Environment, add `GENSTUDIO_ENABLE_EVALUATION=true` and a new
    `GENSTUDIO_EVAL_TOKEN` of at least 32 random characters. Keep it only in the
@@ -106,6 +116,8 @@ to display them. Whether a hosted smoke demonstration plus those final local
 results satisfies the architecture is for the instructor to assess.
 
 Legacy write routes remain disabled. Migration 006 has been applied and the
-student persisted canonical results for runs 2 and 3; `/metrics` now displays
-them and their protocol/timing metadata. The brief's evaluator requirement is
-separate from that read-only endpoint.
+student persisted canonical results for runs 2 and 4 (run 3 is retained as
+history). `/metrics` displayed the run 2/3 results and protocol/timing metadata
+when last checked; its run-4 output has not been verified, and run 4 has no
+matched timing. The brief's evaluator requirement is separate from that
+read-only endpoint.
