@@ -17,7 +17,7 @@ GitHub: [emmabellerogo/genstudio](https://github.com/emmabellerogo/genstudio).
 ## Submission links
 
 - [Engineering report](#engineering-report): engineering analysis, ethical reflection and Christian-worldview discussion (AI assistance disclosed).
-- Individual presentation (3–5 minutes): **Not yet recorded; video link will be added after recording.**
+- [Individual presentation — Emma Rogoveanu (Loom)](https://www.loom.com/share/05e8b448a2074400bea55057b7b1c73e). Student-supplied recording link; duration, playback and grader access still need confirmation.
 - [Individual contribution evidence and task list](docs/CONTRIBUTIONS.md).
 - [AI-use documentation](docs/AI_USE_DOCUMENTATION.md) and [activity log](docs/AI_ACTIVITY_LOG.md).
 
@@ -30,15 +30,15 @@ GitHub: [emmabellerogo/genstudio](https://github.com/emmabellerogo/genstudio).
 
 Each model generated 10,000 images, compared with the same 10,000 official MNIST test images using torch-fidelity. Sampling is VAE prior decoding versus the DDPM-trained model's **50-step DDIM, eta 0, EMA** sampler. These are final measured values, not 64-image smoke results. The 95% intervals use a normal approximation from bootstrap standard errors (200 FID and 1,000 IS resamples). They describe resampling variability, not retraining uncertainty or ImageNet-to-MNIST domain mismatch. FID bootstrap means shifted upward; these point-centered approximate intervals are not bias-corrected and must not be presented as full population uncertainty.
 
-Emma persisted the VAE evaluation to run **2** and the selected epoch-75 DDPM evaluation to run **4**, supplying successful output. **Deployment status:** the selected run-4 checkpoint, configuration and evidence were committed and pushed (commit `4225ce5`), and Render then deployed successfully, including the official MNIST and pinned Inception assets. Which checkpoint the hosted service actually returns has **not** been checked since; the last verified hosted DDPM sample came from epoch-50 run **3**. The hosted Evaluation metadata warning was fixed earlier for runs 2/3. [Original VAE evaluation record](docs/assets/evaluation_vae.json), [selected DDPM record](docs/assets/evaluation_ddpm.json), and [historical epoch-50 local timing record](docs/assets/timing_cpu_per_image_epoch50.json) preserve the measurement protocol. Original local records have null run IDs; the persistence helper bound each to its registered checkpoint, as recorded in [verification evidence](docs/VERIFICATION.md).
+Emma persisted the VAE evaluation to run **2** and the selected epoch-75 DDPM evaluation to run **4**. On December 16, 2026, her deployed Streamlit screenshots and copied output demonstrated **32 generated images per model**, labelled VAE run 2 and DDPM run 4, and the stored comparison table read through `/metrics`. The table showed the matching 10,000-image protocol and final scores above without the previous metadata warning. This establishes the app-reported served runs; it is not an independent download/hash check of server checkpoint files. [Original VAE evaluation record](docs/assets/evaluation_vae.json), [selected DDPM record](docs/assets/evaluation_ddpm.json), and [historical epoch-50 local timing record](docs/assets/timing_cpu_per_image_epoch50.json) preserve the protocol. Original local records have null run IDs; persistence bound each to its registered checkpoint, as recorded in [verification evidence](docs/VERIFICATION.md).
 
 The **historical epoch-50** timing baseline on the same local CPU averaged **0.208 ms/image for VAE** and **246.095 ms/image for DDPM run 3**, including PNG encoding, after one warm-up and three trials of eight images. It excludes loading, signing, database, HTTP and browser time and is **not Render latency**. It shows VAE sampling was much faster for those exact checkpoints/settings. **Selected epoch-75 run 4 has no matched timing measurement yet**; the old timing must not be attached to it. Run 4 has lower FID than VAE; close IS values do not establish digit accuracy or overall superiority.
 
-Emma supplied screenshots/results for hosted VAE sampling, interpolation, DDPM sampling and an animation panel, reconstruction, and trusted-key Sample Audit verification (before the run-4 deployment). Hosted cold-start recovery and a 32-per-model Evaluation comparison gallery are still not independently demonstrated. The full PNG was not uploaded for the displayed audit verification.
+Emma supplied earlier hosted sampling, interpolation, reconstruction, animation-panel and trusted-key audit evidence. The December 16 screenshots additionally demonstrate the live 32-per-model Evaluation gallery and run-2/run-4 metric comparison. Measured cold-start recovery and full original-PNG comparison in the hosted audit remain unverified.
 
 **CI:** run #4 for commit `4225ce5` succeeded, including the `tests`, `fidelity-fixture` and `reported-model-metrics` jobs (the run showed Node.js warnings). The last job recomputes the reported point FID/IS from cached model outputs; local cached-metric reproduction also passed for both models.
 
-**Hosted evaluator: not completed.** An authenticated smoke evaluation (both families, 32 images each, both bootstrap counts 0) was accepted, then Render reported `Ran out of memory (used over 512MB)`. The restart erased the job record, so there is no hosted result. Memory-reduction changes are [prepared but not executed](#persistence-and-the-api). See [evidence and limits](docs/VERIFICATION.md).
+**Hosted evaluator: unmet requirement.** Both the original smoke attempt and the memory-reduced version on commit `14818ea` exceeded Render Free's 512 MB memory limit. Emma supplied 36 passing focused tests before deployment, but these do not prove live memory fit. She disabled `GENSTUDIO_ENABLE_EVALUATION`, and the redeployment returned Live with `/livez` responding 200. The hosted evaluator remains incomplete; the working gallery and stored metrics do not establish hosted FID/IS computation. See [evidence and limits](docs/VERIFICATION.md).
 
 ## Documents
 
@@ -749,15 +749,7 @@ generation slot (sampling returns 429), stops at `GENSTUDIO_EVAL_TIMEOUT_SECONDS
 restart loses it**. It needs the weights and MNIST already on disk. Full
 evaluations were run locally with the CLI.
 
-**Hosted result: memory failure.** A 32-image-per-model smoke job was accepted on
-the free instance, which then ran out of memory (over 512 MB) and restarted; the
-job record was lost. **Prepared, not executed:** load only the MNIST test split in
-the evaluator, generate images before loading Inception, release Inception before
-metric calculation, add focused mocked tests, and add
-`scripts/hosted_smoke.py`, a standard-library client for one bounded smoke run
-that never persists. As of December 16, 2026 they had not been run or deployed and were not covered by
-CI run #4, and there was no evidence that the job will then fit in 512 MB. A paid plan is not
-an option for this project.
+**Hosted result: two memory failures.** The original 32-image-per-model smoke attempt exceeded 512 MB. The memory-reduced version loads only the test split, generates images before loading Inception and releases Inception before metric calculation. Emma ran the focused evaluation/data tests (36 passed, 3 warnings), pushed commit `14818ea` and used `scripts/hosted_smoke.py` against that deployed commit. It reached DDPM feature extraction before Render reported another memory failure at 2:55 PM MST on December 16. No completed hosted result was obtained. Emma then disabled `GENSTUDIO_ENABLE_EVALUATION` and supplied a successful deployment with healthy `/livez` responses. Sampling and stored metric display work; hosted metric computation remains unmet. CI #4 covers the earlier commit `4225ce5`; no CI result for `14818ea` has been supplied. A paid plan is outside this project's budget.
 
 ### CI
 
@@ -784,7 +776,7 @@ Final evaluation used torch-fidelity with 10,000 generated images per model and 
 
 The recorded intervals use bootstrap standard errors: 200 FID and 1,000 IS resamples. FID intervals are approximately [20.6870,21.8170] and [3.9578,4.4190]; IS intervals are [2.0866,2.1277] and [2.0574,2.0942]. They are normal approximations centered on the observed statistic, not bias-corrected intervals. FID bootstrap means shifted upward, so these intervals should not be interpreted as complete uncertainty about a population distance. They omit retraining and domain uncertainty.
 
-A historical matched CPU timing used one warm-up and three trials of eight images. Generation plus PNG encoding averaged 0.2078 milliseconds per VAE image and 246.0952 milliseconds for epoch-50 DDPM run three, favoring the single-pass VAE. This is not a speed measurement of selected epoch-75 run four. Signing, database, HTTP, loading and browser time were excluded; these are not Render measurements. The run-four switch was pushed and deployed, but the served checkpoint has not been checked. A hosted 32-image-per-model evaluator smoke run exceeded the 512 MB memory limit and did not complete.
+A historical matched CPU timing used one warm-up and three trials of eight images. Generation plus PNG encoding averaged 0.2078 milliseconds per VAE image and 246.0952 milliseconds for epoch-50 DDPM run three, favoring the single-pass VAE. This is not a speed measurement of selected epoch-75 run four. Signing, database, HTTP, loading and browser time were excluded; these are not Render measurements. The deployed gallery now reports VAE run two and DDPM run four, with 32 samples each and the matching stored metric table. Two hosted evaluator smoke attempts exceeded 512 MB, including the memory-reduced version; hosted evaluation is disabled and remains incomplete.
 
 ### Ethical reflection and worldview
 

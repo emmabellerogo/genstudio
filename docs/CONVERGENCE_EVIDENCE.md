@@ -19,8 +19,8 @@ This ten-epoch window supports **practical stopping under the chosen criterion**
 | Model identity | Evaluation | Status |
 |---|---|---|
 | VAE run 2, epoch 90 | FID 21.2520; IS 2.1072 | Unchanged |
-| DDPM run 3, epoch 50, hash `157e452049fe9faa74176ea2f935b600e3ddaf3d737efe18ed73948b6a6f5ffa` | FID 5.0869; IS 2.0813 | Historical baseline; last model verified by a hosted sample |
-| Selected DDPM run 4, epoch 75, hash `1b3950ce9a0a36b9fd50ccb7c4881762687ff15eaf95eb0b856f4a837d27e50d` | FID 4.1884; IS 2.0758 | Registered, persisted, pushed (`4225ce5`); Render deployed successfully, served checkpoint not checked |
+| DDPM run 3, epoch 50, hash `157e452049fe9faa74176ea2f935b600e3ddaf3d737efe18ed73948b6a6f5ffa` | FID 5.0869; IS 2.0813 | Historical baseline; superseded by the run-4 hosted gallery |
+| Selected DDPM run 4, epoch 75, hash `1b3950ce9a0a36b9fd50ccb7c4881762687ff15eaf95eb0b856f4a837d27e50d` | FID 4.1884; IS 2.0758 | Registered and persisted; December 16 deployed gallery reports 32 run-4 samples and matching stored metrics (not an independent server-file hash) |
 
 Both DDPM evaluations use the same 10,000 official test references, 10,000 generated images, 50-step deterministic DDIM, clipping and EMA. Their comparison keys match. The selected model's lower FID is evidence of improvement under this fixed protocol, not proof of distributional convergence. IS is close and is not digit accuracy.
 

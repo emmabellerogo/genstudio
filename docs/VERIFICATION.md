@@ -52,16 +52,19 @@ The VAE and **historical epoch-50 DDPM checkpoint** were measured on the same lo
 ## Still unverified or incomplete
 
 - A measured cold-start duration, actual post-outage recovery without reload, and deployed latency distributions were not captured. The rubric requires graceful startup behavior, not a new benchmarking campaign.
-- The hosted 32-per-model side-by-side Evaluation gallery has code but no supplied successful result yet. Existing saved galleries meet the sample count; presenting them together remains a UI/submission check.
 - Full original PNG comparison in hosted Sample Audit has not been demonstrated.
 - **The hosted evaluator has not completed** (memory failure above).
-- Which DDPM checkpoint the deployed service returns has not been checked since the run-4 deployment. The hosted sampling, interpolation, reconstruction, animation and audit observations above predate it.
-- The engineering/ethical/worldview report is written in README with AI assistance disclosed; contribution evidence is in CONTRIBUTIONS.md. The individual video is not yet recorded.
+- The current gallery reports VAE run 2 and DDPM run 4. An independent server-checkpoint file hash has not been obtained; the earlier interpolation, reconstruction, animation and audit observations predate this deployment.
+- The engineering/ethical/worldview report and contribution evidence are included. Emma supplied her [Loom presentation link](https://www.loom.com/share/05e8b448a2074400bea55057b7b1c73e); playback, duration and content have not been reviewed. The browsing tool could not open the supplied page; this does not establish whether a grader can access it.
 - Individual-submission permission and any additional course AI policy have not been supplied.
 
-## Prepared, not executed (December 16, 2026)
+## December 16 execution evidence supplied by Emma
 
-Test-split-only MNIST loading in the evaluator, image generation before Inception is loaded, Inception release before metric calculation, focused mocked tests and `scripts/hosted_smoke.py` (a standard-library client for a bounded smoke run that never persists). None of this has been run, committed, deployed or covered by CI, and no claim is made that the hosted job will fit in 512 MB.
+- Focused evaluation/data tests: **36 passed, 3 warnings, 3.98 seconds**. The lifecycle/order checks use mocked extractors and do not measure actual hosted peak memory.
+- Commit `14818ea` was deployed. The smoke client checked the API-reported commit, accepted job `a9b31d8443f94c828ca974f998813103`, and showed generation followed by reference, VAE and DDPM feature extraction. It did not return successful metrics. Render Events confirmed another **over-512-MB memory failure at 2:55 PM MST**.
+- Emma disabled `GENSTUDIO_ENABLE_EVALUATION`. Build output confirmed evaluation disabled; the redeployment reached Live and `/livez` returned 200. This is restart/redeployment evidence, not a measured cold-start or complete outage-recovery study.
+- At approximately 3:01 PM MST, Emma supplied deployed Streamlit screenshots and copied output: **32 VAE run-2 images and 32 DDPM run-4 images**, seeds 0-31, in the side-by-side Evaluation gallery. The app also displayed matching stored 10,000-generated/10,000-reference metrics: VAE FID21.2520/IS2.1072 and DDPM FID4.1884/IS2.0758, with intervals and matching-protocol confirmation. These are existing stored scores, not a completed hosted computation.
+- CI #4 for `4225ce5` remains verified; a CI result for `14818ea` has not been supplied.
 
 ## Earlier preparation checks supplied by Emma
 

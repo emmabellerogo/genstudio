@@ -40,7 +40,7 @@ grayscale targets, so they are not comparable with binarised-MNIST results.
 
 **Practical stopping evidence.** VAE selected epoch 90 and stopped at epoch 100. The separate DDPM continuation selected epoch 75 at EMA validation loss 0.0212010, then stopped at epoch 85 after ten epochs without an improvement greater than 0.0001. Epoch-85 loss 0.0211051 was slightly lower but did not clear that threshold. These are practical stopping criteria, not proof of a global optimum or of an unchanged generated distribution. See [convergence evidence](docs/CONVERGENCE_EVIDENCE.md).
 
-**Deployment status:** run 4 / checkpoint SHA-256 `1b3950ce9a0a36b9fd50ccb7c4881762687ff15eaf95eb0b856f4a837d27e50d` is the selected and persisted DDPM. It was committed and pushed (commit `4225ce5`) and Render deployed successfully, but the checkpoint the hosted service returns has not been checked; the last verified hosted sample was epoch-50 run 3. A hosted evaluator smoke run ran out of memory (over 512 MB) and did not complete.
+**Deployment status:** run 4 / checkpoint SHA-256 `1b3950ce9a0a36b9fd50ccb7c4881762687ff15eaf95eb0b856f4a837d27e50d` is the selected and persisted DDPM. Emma's December 16 deployed UI evidence shows 32 VAE run-2 and 32 DDPM run-4 samples plus their matching stored metrics. This verifies the app-reported run identities, not an independent server-file hash. The original and memory-reduced hosted evaluator attempts both exceeded 512 MB. Evaluation is now disabled; hosted FID/IS computation remains incomplete.
 
 ## Sample quality
 
@@ -130,4 +130,4 @@ latent, trained on synthetic geometric shapes
 
 ## Owner
 
-Emma Rogoveanu (sole student contributor). **Student to add a preferred contact if desired.** AI assistance is disclosed in [AI-use documentation](docs/AI_USE_DOCUMENTATION.md).
+Emma Rogoveanu (sole student contributor). AI assistance is disclosed in [AI-use documentation](docs/AI_USE_DOCUMENTATION.md).

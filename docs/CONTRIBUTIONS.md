@@ -14,6 +14,8 @@
 - Committed and pushed the selected checkpoint and evidence (`4225ce5`), confirmed its successful CI run and Render deployment, and attempted a hosted smoke evaluation that ran out of memory.
 - Configured Render and Streamlit secrets/deployments, supplied readiness output, and exercised hosted sampling, interpolation, reconstruction, animation and audit verification.
 - Ran the targeted float-rounding regression checks and supplied green GitHub CI results.
+- Ran 36 passing evaluation/data checks, pushed/deployed the memory fix (`14818ea`), and supplied evidence that the second hosted evaluator attempt also exceeded 512 MB; disabled evaluation and confirmed redeployment.
+- Demonstrated the live 32-per-model Evaluation gallery for runs 2/4 and the matching stored final metric comparison on December 16.
 
 ## Identified project tasks and ownership
 
@@ -27,12 +29,12 @@
 | Schema and atomic logging | Claude implementation; Emma SQL and live checks; Codex reviews/fixes | Done for verified used paths |
 | Provenance and API | Claude implementation; Emma key/service setup and real checks | Done for demonstrated flows |
 | Evaluation/speed | Claude implementation/execution; Emma persistence; Codex review | Final results saved for runs 2/4; no matched run-4 timing |
-| Hosted evaluator on Render | AI implementation and prepared memory changes; Emma configuration and smoke attempt | Not completed: out of memory; prepared changes not executed |
-| Streamlit UI | Claude implementation; Emma deployed checks; Codex targeted fixes | Hosted flows demonstrated before the run-4 deployment; current comparison gallery not verified |
-| CI | Claude implementation; Emma push/results; Codex Target extension | Run #4 for `4225ce5` succeeded, including metric reproduction; prepared changes need a new run |
+| Hosted evaluator on Render | AI implementation and prepared memory changes; Emma configuration and smoke attempt | Not completed: original and memory-reduced attempts exceeded 512 MB; evaluation disabled after verified redeployment |
+| Streamlit UI | Claude implementation; Emma deployed checks; Codex targeted fixes | Earlier principal flows demonstrated; December 16 live gallery shows 32 images each for runs 2/4 and matching stored metrics |
+| CI | Claude implementation; Emma push/results; Codex Target extension | Run #4 for `4225ce5` succeeded, including metric reproduction; CI for `14818ea` not yet supplied |
 | Documentation/AI disclosure | Claude/Codex assistance; Emma responsible for submission | In progress |
 | Engineering/ethical/worldview report | AI-assisted evidence-based report in README; Emma responsible for the submitted work | Written; AI assistance disclosed |
-| Individual 3–5-minute video | Emma recording and explanation | Pending |
+| Individual 3–5-minute video | Emma recording and explanation | [Loom recording supplied](https://www.loom.com/share/05e8b448a2074400bea55057b7b1c73e); playback, duration and grader access not independently verified |
 | Final access/submission | Emma | Pending |
 
 No unperformed work, personal experience or independent authorship is implied by this statement. Git author metadata alone does not establish manual authorship of code.

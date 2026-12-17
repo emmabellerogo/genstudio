@@ -62,21 +62,11 @@ authenticated smoke evaluation (both families, 32 images each, `bootstrap=0`,
 **the hosted evaluator has not completed**. The existing local results do not
 prove hosted computation works.
 
-**Memory limit.** The completed local 10,000-image evaluation used about
-1.36 GB maximum resident memory on the Mac (not a Linux measurement). A paid
-plan is not an option. Changes intended to lower hosted memory use are
-**prepared, not executed**: test-split-only MNIST loading in the evaluator,
-generating images before Inception is loaded, releasing Inception before metric
-calculation, and focused mocked tests. There is no evidence yet that the job
-will fit in 512 MB.
+**Current budget and outcome.** Paid hosting is outside the project budget. The memory-reduced version passed 36 focused evaluation/data tests, was committed as `14818ea`, deployed and exercised using `scripts/hosted_smoke.py`. The attempt again exceeded 512 MB at 2:55 PM MST on December 16. Emma then set `GENSTUDIO_ENABLE_EVALUATION=false`; build logs confirmed it was disabled and the service returned Live with `/livez` 200. No further evaluator retries are planned on this configuration. This remains an unmet requirement, not successful hosted evaluation.
 
-**Next attempt (after committing, pushing, a new CI run and a successful
-deploy).** `python3 scripts/hosted_smoke.py --expect-sha <deployed commit>` is a
-prepared, not yet executed, standard-library client. It reads the token from a
-hidden prompt, starts or resumes one 32-image smoke job, checks the returned
-checkpoint hashes against `models/SHA256SUMS`, saves the result under
-`artifacts/hosted_smoke/`, and never calls the persist route. If the job
-disappears, check Render Events for the memory message before retrying.
+The standard-library smoke client reads a hidden token, starts or resumes a bounded job, saves evidence under ignored `artifacts/hosted_smoke/`, and never persists. It was used for the failed second attempt; it did not obtain successful checkpoint/metric results.
+
+The following settings describe the protected evaluator for reference; **they are not instructions to re-enable it on the current 512 MB instance**.
 
 Settings required for a protected hosted smoke check:
 
@@ -117,7 +107,7 @@ results satisfies the architecture is for the instructor to assess.
 
 Legacy write routes remain disabled. Migration 006 has been applied and the
 student persisted canonical results for runs 2 and 4 (run 3 is retained as
-history). `/metrics` displayed the run 2/3 results and protocol/timing metadata
-when last checked; its run-4 output has not been verified, and run 4 has no
-matched timing. The brief's evaluator requirement is separate from that
+history). On December 16, Emma supplied deployed UI evidence for the run-2/run-4
+comparison table read through `/metrics` and the 32-per-model gallery. Run 4
+still has no matched local sampling-speed measurement. The brief's evaluator requirement is separate from that
 read-only endpoint.

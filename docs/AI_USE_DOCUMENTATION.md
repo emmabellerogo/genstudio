@@ -71,3 +71,8 @@ Emma supplied 11 passing registration regression checks, registered selected DDP
 ## Claude Code session (December 16, 2026)
 
 At Emma's request, Claude Code used Claude subagents to prepare memory-reduction changes for the hosted evaluator (with mocked tests and `scripts/hosted_smoke.py`, none yet executed) and to update the documentation against the brief and rubric. The session model was Claude Sonnet 5.5; the main agent wrote the smoke client and reviewed the subagents' changes. CI, deployment and memory-failure facts are Emma's reports. The documentation subagent ran no tests, training, evaluations, installs, uploads, database changes, commits, pushes or deployments.
+
+
+### December 16, 2026 — verified gallery and second evaluator memory failure
+
+Emma supplied 36 passing focused evaluation/data tests, deployed commit `14818ea`, ran the smoke client and supplied Render Events confirming a second over-512-MB evaluator failure. She disabled hosted evaluation and supplied successful deployment/liveness output. Her Streamlit screenshots and copied output then demonstrated the 32-per-model live gallery for VAE run 2 and DDPM run 4, plus the matching stored 10,000-image metrics and intervals. Codex updated final documentation to reflect these observations and the unmet hosted-evaluator requirement. This documentation update ran no tests, evaluations, training, installations, database changes, uploads, commits, pushes or deployments. A CI result for `14818ea` and the individual video link remain unverified/missing.

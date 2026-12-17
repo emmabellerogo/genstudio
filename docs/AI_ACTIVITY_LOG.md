@@ -65,3 +65,13 @@ Emma supplied 11 passing registration tests, registered selected DDPM epoch 75 a
 ### December 16, 2026 — Claude Code session: hosted memory failure and documentation
 
 Emma reported that commit 4225ce5 was pushed, CI run #4 succeeded (tests, fidelity-fixture, reported-model-metrics; Node.js warnings), Render deployed successfully, and an authenticated 32-images-per-family hosted smoke evaluation was accepted but ran out of memory (over 512 MB), erasing the job record. At Emma's request, Claude Code used Claude subagents. Evaluator memory changes, mocked tests and scripts/hosted_smoke.py were being prepared and are not executed. A documentation subagent (Claude Sonnet 5.5) compared the brief and rubric with the documents and updated README, MODEL_CARD and docs; it ran only read-only shell commands (including a word count) and file edits. No tests, training, evaluations, installs, uploads, database changes, commits, pushes or deployments were performed by that subagent.
+
+
+### December 16, 2026 — verified gallery and second evaluator memory failure
+
+Emma supplied 36 passing focused evaluation/data tests, deployed commit `14818ea`, ran the smoke client and supplied Render Events confirming a second over-512-MB evaluator failure. She disabled hosted evaluation and supplied successful deployment/liveness output. Her Streamlit screenshots and copied output then demonstrated the 32-per-model live gallery for VAE run 2 and DDPM run 4, plus the matching stored 10,000-image metrics and intervals. Codex updated final documentation to reflect these observations and the unmet hosted-evaluator requirement. This documentation update ran no tests, evaluations, training, installations, database changes, uploads, commits, pushes or deployments. A CI result for `14818ea` and the individual video link remain unverified/missing.
+
+
+### December 16, 2026 — presentation link supplied
+
+Emma supplied her Loom presentation URL, https://www.loom.com/share/05e8b448a2074400bea55057b7b1c73e. Codex added it to README and updated the contribution/checklist/verification statuses, preserving the remaining hosted-evaluator limitation. The browsing tool could not open the page; video playback, duration, content and grader access were not verified. Codex also removed the optional contact placeholder from the model card. No tests, Git mutations or deployments were run.
